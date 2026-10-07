@@ -1,0 +1,8 @@
+.git
+.gitignore
+storage/
+*.exe
+bin/
+tmp/
+docs/
+*.md
