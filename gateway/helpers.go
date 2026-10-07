@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -107,6 +108,7 @@ func writeGRPCErr(w http.ResponseWriter, err error) {
 	code := httpStatus(err)
 	msg := status.Convert(err).Message()
 	if code == http.StatusInternalServerError {
+		slog.Error("grpc call failed", "code", status.Code(err).String(), "error", err)
 		msg = "internal error"
 	}
 	writeError(w, code, msg)
