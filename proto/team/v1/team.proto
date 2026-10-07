@@ -1,0 +1,169 @@
+syntax = "proto3";
+
+package team.v1;
+
+option go_package = "filevault/gen/team/v1;teamv1";
+
+// TeamService manages team memberships, roles, file-sharing permissions
+// and fine-grained access control (read / edit / admin).
+service TeamService {
+  rpc CreateTeam(CreateTeamRequest) returns (CreateTeamResponse);
+  rpc GetTeam(GetTeamRequest) returns (GetTeamResponse);
+  rpc ListTeams(ListTeamsRequest) returns (ListTeamsResponse);
+
+  rpc AddMember(AddMemberRequest) returns (AddMemberResponse);
+  rpc RemoveMember(RemoveMemberRequest) returns (RemoveMemberResponse);
+  rpc UpdateMemberRole(UpdateMemberRoleRequest) returns (UpdateMemberRoleResponse);
+  rpc ListMembers(ListMembersRequest) returns (ListMembersResponse);
+
+  rpc GrantPermission(GrantPermissionRequest) returns (GrantPermissionResponse);
+  rpc RevokePermission(RevokePermissionRequest) returns (RevokePermissionResponse);
+  rpc ListPermissions(ListPermissionsRequest) returns (ListPermissionsResponse);
+
+  rpc CheckAccess(CheckAccessRequest) returns (CheckAccessResponse);
+  rpc ListAccessibleFileIDs(ListAccessibleFileIDsRequest) returns (ListAccessibleFileIDsResponse);
+}
+
+message Team {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string created_by = 4;
+  string created_by_name = 5;
+  int64 created_at_unix = 6;
+  // Role of the requesting actor in this team: owner, admin, member.
+  string role = 7;
+}
+
+message TeamMember {
+  string user_id = 1;
+  string username = 2;
+  string role = 3;
+  int64 joined_at_unix = 4;
+}
+
+message Permission {
+  string id = 1;
+  string file_id = 2;
+  string file_name = 3;
+  string user_id = 4;
+  string username = 5;
+  string team_id = 6;
+  string team_name = 7;
+  // read, edit, admin
+  string role = 8;
+  string granted_by = 9;
+  int64 created_at_unix = 10;
+}
+
+message CreateTeamRequest {
+  string name = 1;
+  string description = 2;
+}
+
+message CreateTeamResponse {
+  Team team = 1;
+}
+
+message GetTeamRequest {
+  string team_id = 1;
+}
+
+message GetTeamResponse {
+  Team team = 1;
+}
+
+message ListTeamsRequest {}
+
+message ListTeamsResponse {
+  repeated Team teams = 1;
+}
+
+message AddMemberRequest {
+  string team_id = 1;
+  string username = 2;
+  // owner, admin, member (defaults to member when empty)
+  string role = 3;
+}
+
+message AddMemberResponse {
+  TeamMember member = 1;
+}
+
+message RemoveMemberRequest {
+  string team_id = 1;
+  string user_id = 2;
+}
+
+message RemoveMemberResponse {
+  bool removed = 1;
+}
+
+message UpdateMemberRoleRequest {
+  string team_id = 1;
+  string user_id = 2;
+  string role = 3;
+}
+
+message UpdateMemberRoleResponse {
+  TeamMember member = 1;
+}
+
+message ListMembersRequest {
+  string team_id = 1;
+}
+
+message ListMembersResponse {
+  repeated TeamMember members = 1;
+}
+
+message GrantPermissionRequest {
+  string file_id = 1;
+  // Exactly one of user_id / team_id must be set.
+  string user_id = 2;
+  string team_id = 3;
+  // read, edit, admin
+  string role = 4;
+}
+
+message GrantPermissionResponse {
+  Permission permission = 1;
+}
+
+message RevokePermissionRequest {
+  string permission_id = 1;
+}
+
+message RevokePermissionResponse {
+  bool revoked = 1;
+}
+
+message ListPermissionsRequest {
+  string file_id = 1;
+}
+
+message ListPermissionsResponse {
+  repeated Permission permissions = 1;
+}
+
+message CheckAccessRequest {
+  string user_id = 1;
+  string file_id = 2;
+  // read, edit, admin
+  string action = 3;
+}
+
+message CheckAccessResponse {
+  bool allowed = 1;
+  // Effective role of the user on the file: read, edit, admin or empty.
+  string role = 2;
+  string reason = 3;
+}
+
+message ListAccessibleFileIDsRequest {
+  string user_id = 1;
+}
+
+message ListAccessibleFileIDsResponse {
+  repeated string file_ids = 1;
+}

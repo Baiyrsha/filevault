@@ -1,0 +1,85 @@
+syntax = "proto3";
+
+package conflict.v1;
+
+option go_package = "filevault/gen/conflict/v1;conflictv1";
+
+// ConflictService detects simultaneous-edit conflicts and resolves them
+// via three-way merge (auto or manual), overwrite or keep-current.
+service ConflictService {
+  // Detect is called by FileService when an optimistic commit fails.
+  rpc Detect(DetectRequest) returns (DetectResponse);
+  rpc GetConflict(GetConflictRequest) returns (GetConflictResponse);
+  rpc ListConflicts(ListConflictsRequest) returns (ListConflictsResponse);
+  // Resolve creates the resolution version through FileService.
+  rpc Resolve(ResolveRequest) returns (ResolveResponse);
+}
+
+message Conflict {
+  string id = 1;
+  string file_id = 2;
+  string file_name = 3;
+  int32 base_version = 4;
+  int32 current_version = 5;
+  string incoming_hash = 6;
+  int64 incoming_size = 7;
+  // open, resolved
+  string status = 8;
+  string detected_by = 9;
+  int64 detected_at_unix = 10;
+  string resolved_by = 11;
+  int64 resolved_at_unix = 12;
+  // auto_merged, manual_merge, overwrite, keep_current
+  string resolution = 13;
+}
+
+message DetectRequest {
+  string file_id = 1;
+  int32 base_version = 2;
+  int32 current_version = 3;
+  string incoming_hash = 4;
+  int64 incoming_size = 5;
+  string detected_by = 6;
+}
+
+message DetectResponse {
+  Conflict conflict = 1;
+}
+
+message GetConflictRequest {
+  string conflict_id = 1;
+}
+
+message GetConflictResponse {
+  Conflict conflict = 1;
+}
+
+message ListConflictsRequest {
+  string file_id = 1;
+  bool only_open = 2;
+}
+
+message ListConflictsResponse {
+  repeated Conflict conflicts = 1;
+}
+
+message ResolveRequest {
+  string conflict_id = 1;
+  // auto_merge: three-way merge; overwrite: keep incoming;
+  // keep_current: discard incoming; manual: use merged_content.
+  string strategy = 2;
+  bytes merged_content = 3;
+  // When true the merge is computed but nothing is committed.
+  bool dry_run = 4;
+}
+
+message ResolveResponse {
+  Conflict conflict = 1;
+  // True when the three-way merge produced content without conflicts.
+  bool auto_merged = 2;
+  // Merged content; contains <<<<<<< markers when auto_merged is false.
+  bytes merged_content = 3;
+  // Set when a new version was actually committed.
+  int32 new_version = 4;
+  string file_id = 5;
+}
