@@ -47,6 +47,9 @@ func (c *Checker) Require(ctx context.Context, fileID, action string) error {
 	}
 	if !resp.Allowed {
 		reason := resp.Reason
+		if reason == "file not found" {
+			return status.Error(codes.NotFound, "file not found")
+		}
 		if reason == "" {
 			reason = fmt.Sprintf("action %q not permitted", action)
 		}
