@@ -11,6 +11,7 @@ import (
 	versionv1 "filevault/gen/version/v1"
 	"filevault/pkg/actor"
 	"filevault/pkg/audit"
+	"filevault/pkg/diff"
 	"filevault/pkg/middleware"
 	"filevault/pkg/perm"
 	"filevault/pkg/storage"
@@ -108,14 +109,14 @@ func (s *server) CompareVersions(ctx context.Context, req *versionv1.CompareVers
 	if !utf8.Valid(old) || !utf8.Valid(cur) {
 		return nil, status.Error(codes.InvalidArgument, "cannot diff binary files")
 	}
-	ops, adds, dels := computeDiff(string(old), string(cur))
+	ops, adds, dels := diff.Lines(string(old), string(cur))
 	resp := &versionv1.CompareVersionsResponse{Additions: int32(adds), Deletions: int32(dels)}
 	for _, op := range ops {
 		resp.Lines = append(resp.Lines, &versionv1.DiffLine{
-			Op:       op.op,
-			FromLine: int32(op.from),
-			ToLine:   int32(op.to),
-			Text:     op.text,
+			Op:       op.Op,
+			FromLine: int32(op.From),
+			ToLine:   int32(op.To),
+			Text:     op.Text,
 		})
 	}
 	return resp, nil

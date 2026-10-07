@@ -1,26 +1,26 @@
-package main
+package diff
 
 import (
 	"strings"
 	"testing"
 )
 
-func render(ops []diffOp) []string {
+func render(ops []Op) []string {
 	out := make([]string, 0, len(ops))
 	for _, op := range ops {
 		prefix := " "
-		if op.op == "ADD" {
+		if op.Op == "ADD" {
 			prefix = "+ "
-		} else if op.op == "DEL" {
+		} else if op.Op == "DEL" {
 			prefix = "- "
 		}
-		out = append(out, prefix+op.text)
+		out = append(out, prefix+op.Text)
 	}
 	return out
 }
 
-func TestDiffIdentical(t *testing.T) {
-	ops, adds, dels := computeDiff("a\nb\nc", "a\nb\nc")
+func TestLinesIdentical(t *testing.T) {
+	ops, adds, dels := Lines("a\nb\nc", "a\nb\nc")
 	if adds != 0 || dels != 0 {
 		t.Fatalf("adds=%d dels=%d, want 0/0", adds, dels)
 	}
@@ -28,14 +28,14 @@ func TestDiffIdentical(t *testing.T) {
 		t.Fatalf("got %d ops, want 3", len(ops))
 	}
 	for i, op := range ops {
-		if op.op != "SAME" || op.from != i+1 || op.to != i+1 {
+		if op.Op != "SAME" || op.From != i+1 || op.To != i+1 {
 			t.Fatalf("op[%d] = %+v, want SAME %d", i, op, i+1)
 		}
 	}
 }
 
-func TestDiffInsertLine(t *testing.T) {
-	ops, adds, dels := computeDiff("a\nb\nc", "a\nX\nb\nc")
+func TestLinesInsertLine(t *testing.T) {
+	ops, adds, dels := Lines("a\nb\nc", "a\nX\nb\nc")
 	if adds != 1 || dels != 0 {
 		t.Fatalf("adds=%d dels=%d, want 1/0", adds, dels)
 	}
@@ -46,8 +46,8 @@ func TestDiffInsertLine(t *testing.T) {
 	}
 }
 
-func TestDiffDeleteLine(t *testing.T) {
-	ops, adds, dels := computeDiff("a\nb\nc", "a\nc")
+func TestLinesDeleteLine(t *testing.T) {
+	ops, adds, dels := Lines("a\nb\nc", "a\nc")
 	if adds != 0 || dels != 1 {
 		t.Fatalf("adds=%d dels=%d, want 0/1", adds, dels)
 	}
@@ -57,8 +57,8 @@ func TestDiffDeleteLine(t *testing.T) {
 	}
 }
 
-func TestDiffModifyLine(t *testing.T) {
-	ops, adds, dels := computeDiff("header\nold\nfooter", "header\nnew\nfooter")
+func TestLinesModifyLine(t *testing.T) {
+	ops, adds, dels := Lines("header\nold\nfooter", "header\nnew\nfooter")
 	if adds != 1 || dels != 1 {
 		t.Fatalf("adds=%d dels=%d, want 1/1", adds, dels)
 	}
@@ -68,40 +68,40 @@ func TestDiffModifyLine(t *testing.T) {
 	}
 }
 
-func TestDiffLineNumbersAreAbsolute(t *testing.T) {
-	ops, _, _ := computeDiff("a\nb\nc\nd", "a\nb\nX\nd")
-	var add diffOp
+func TestLineNumbersAreAbsolute(t *testing.T) {
+	ops, _, _ := Lines("a\nb\nc\nd", "a\nb\nX\nd")
+	var add Op
 	for _, op := range ops {
-		if op.op == "ADD" {
+		if op.Op == "ADD" {
 			add = op
 		}
 	}
-	if add.to != 3 {
-		t.Fatalf("ADD to-line = %d, want 3", add.to)
+	if add.To != 3 {
+		t.Fatalf("ADD to-line = %d, want 3", add.To)
 	}
-	if add.from != 0 {
-		t.Fatalf("ADD from-line = %d, want 0", add.from)
+	if add.From != 0 {
+		t.Fatalf("ADD from-line = %d, want 0", add.From)
 	}
 }
 
-func TestDiffEmptyToContent(t *testing.T) {
-	ops, adds, dels := computeDiff("", "hello")
+func TestLinesEmptyToContent(t *testing.T) {
+	ops, adds, dels := Lines("", "hello")
 	if adds != 1 || dels != 0 {
 		t.Fatalf("adds=%d dels=%d, want 1/0", adds, dels)
 	}
-	if len(ops) != 1 || ops[0].op != "ADD" {
+	if len(ops) != 1 || ops[0].Op != "ADD" {
 		t.Fatalf("ops = %+v", ops)
 	}
 }
 
-func TestDiffOversizedWindowFallsBackToBlockReplace(t *testing.T) {
+func TestOversizedWindowFallsBackToBlockReplace(t *testing.T) {
 	var oldLines, newLines []string
-	for i := 0; i < maxDiffWindow; i++ {
+	for i := 0; i < MaxWindow; i++ {
 		oldLines = append(oldLines, "old")
 		newLines = append(newLines, "new")
 	}
-	_, adds, dels := computeDiff(strings.Join(oldLines, "\n"), strings.Join(newLines, "\n"))
-	if adds != maxDiffWindow || dels != maxDiffWindow {
-		t.Fatalf("adds=%d dels=%d, want %d/%d", adds, dels, maxDiffWindow, maxDiffWindow)
+	_, adds, dels := Lines(strings.Join(oldLines, "\n"), strings.Join(newLines, "\n"))
+	if adds != MaxWindow || dels != MaxWindow {
+		t.Fatalf("adds=%d dels=%d, want %d/%d", adds, dels, MaxWindow, MaxWindow)
 	}
 }
