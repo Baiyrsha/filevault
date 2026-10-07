@@ -75,7 +75,9 @@ func (s *server) UploadFile(ctx context.Context, req *filev1.UploadFileRequest) 
 	row := tx.QueryRow(ctx, `
 		INSERT INTO files (name, owner_id, team_id, current_version, content_hash, size_bytes, mime_type)
 		VALUES ($1, $2, $3, 1, $4, $5, $6)
-		RETURNING id, name, owner_id, COALESCE(team_id::text, ''), current_version,
+		RETURNING id, name, owner_id,
+		          (SELECT u.username FROM users u WHERE u.id = files.owner_id),
+		          COALESCE(team_id::text, ''), current_version,
 		          content_hash, size_bytes, mime_type,
 		          EXTRACT(EPOCH FROM created_at)::bigint,
 		          EXTRACT(EPOCH FROM updated_at)::bigint`,
@@ -110,6 +112,9 @@ func (s *server) CommitEdit(ctx context.Context, req *filev1.CommitEditRequest) 
 	}
 	if req.FileId == "" {
 		return nil, status.Error(codes.InvalidArgument, "file_id is required")
+	}
+	if a.IsService() {
+		return nil, status.Error(codes.PermissionDenied, "services cannot commit versions")
 	}
 	if err := s.perm.Require(ctx, req.FileId, "edit"); err != nil {
 		return nil, err

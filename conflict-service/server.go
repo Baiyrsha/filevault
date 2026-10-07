@@ -8,7 +8,6 @@ import (
 	filev1 "filevault/gen/file/v1"
 	"filevault/pkg/actor"
 	"filevault/pkg/audit"
-	"filevault/pkg/middleware"
 	"filevault/pkg/perm"
 	"filevault/pkg/storage"
 
@@ -256,9 +255,9 @@ func (s *server) finish(ctx context.Context, a actor.Actor, c *conflictv1.Confli
 }
 
 // commit pushes content through the File Service with a fresh base version,
-// retrying the read when another writer wins the race.
+// retrying the read when another writer wins the race. The caller's JWT is
+// propagated by the client interceptor so the version is attributed to them.
 func (s *server) commit(ctx context.Context, fileID string, content []byte, comment string) (int32, error) {
-	fctx := middleware.WithServiceIdentity(ctx, "conflict-service")
 	for attempt := 0; attempt < 3; attempt++ {
 		var current int32
 		if err := s.pool.QueryRow(ctx,
@@ -269,7 +268,7 @@ func (s *server) commit(ctx context.Context, fileID string, content []byte, comm
 			}
 			return 0, status.Errorf(codes.Internal, "read file: %v", err)
 		}
-		resp, err := s.files.CommitEdit(fctx, &filev1.CommitEditRequest{
+		resp, err := s.files.CommitEdit(ctx, &filev1.CommitEditRequest{
 			FileId:      fileID,
 			Content:     content,
 			BaseVersion: current,

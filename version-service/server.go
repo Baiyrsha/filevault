@@ -12,7 +12,6 @@ import (
 	"filevault/pkg/actor"
 	"filevault/pkg/audit"
 	"filevault/pkg/diff"
-	"filevault/pkg/middleware"
 	"filevault/pkg/perm"
 	"filevault/pkg/storage"
 
@@ -146,7 +145,8 @@ func (s *server) RevertToVersion(ctx context.Context, req *versionv1.RevertToVer
 		comment = "reverted to version " + strconv.Itoa(int(req.Version))
 	}
 
-	fctx := middleware.WithServiceIdentity(ctx, "version-service")
+	// The caller's JWT is propagated by the client interceptor, so the new
+	// version is attributed to the requesting user.
 	var committed int32
 	for attempt := 0; attempt < 3; attempt++ {
 		var current int32
@@ -159,7 +159,7 @@ func (s *server) RevertToVersion(ctx context.Context, req *versionv1.RevertToVer
 			return nil, status.Errorf(codes.Internal, "read file: %v", err)
 		}
 
-		resp, err := s.files.CommitEdit(fctx, &filev1.CommitEditRequest{
+		resp, err := s.files.CommitEdit(ctx, &filev1.CommitEditRequest{
 			FileId:      req.FileId,
 			Content:     content,
 			BaseVersion: current,
