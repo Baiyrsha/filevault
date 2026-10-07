@@ -1,0 +1,111 @@
+# TeamVault full stack: PostgreSQL + six gRPC services + REST gateway.
+#   docker compose up --build   →  UI on http://localhost:8080
+name: filevault
+
+x-app: &app
+  build: .
+  restart: unless-stopped
+  environment: &app-env
+    DATABASE_URL: postgres://filevault:filevault@db:5432/filevault?sslmode=disable
+    JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-change-me}
+    SERVICE_TOKEN: ${SERVICE_TOKEN:-dev-service-token-change-me}
+    AUDIT_SERVICE_ADDR: audit:50056
+    FILE_SERVICE_ADDR: file:50052
+    VERSION_SERVICE_ADDR: version:50053
+    TEAM_SERVICE_ADDR: team:50054
+    CONFLICT_SERVICE_ADDR: conflict:50055
+    AUTH_SERVICE_ADDR: auth:50051
+    STORAGE_DIR: /data/storage
+  volumes:
+    - file-data:/data/storage
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: filevault
+      POSTGRES_PASSWORD: filevault
+      POSTGRES_DB: filevault
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U filevault -d filevault"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  audit:
+    <<: *app
+    command: ["audit-service"]
+    environment:
+      <<: *app-env
+      SERVICE_ADDR: ":50056"
+
+  team:
+    <<: *app
+    command: ["team-service"]
+    environment:
+      <<: *app-env
+      SERVICE_ADDR: ":50054"
+
+  conflict:
+    <<: *app
+    command: ["conflict-service"]
+    environment:
+      <<: *app-env
+      SERVICE_ADDR: ":50055"
+
+  auth:
+    <<: *app
+    command: ["auth-service"]
+    environment:
+      <<: *app-env
+      SERVICE_ADDR: ":50051"
+      AUTH_TOKEN_TTL: ${AUTH_TOKEN_TTL:-24h}
+
+  file:
+    <<: *app
+    command: ["file-service"]
+    environment:
+      <<: *app-env
+      SERVICE_ADDR: ":50052"
+
+  version:
+    <<: *app
+    command: ["version-service"]
+    environment:
+      <<: *app-env
+      SERVICE_ADDR: ":50053"
+
+  gateway:
+    <<: *app
+    command: ["gateway"]
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    environment:
+      <<: *app-env
+      GATEWAY_ADDR: ":8080"
+      FRONTEND_DIR: /app/frontend
+    depends_on:
+      db:
+        condition: service_healthy
+      auth:
+        condition: service_started
+      file:
+        condition: service_started
+      version:
+        condition: service_started
+      team:
+        condition: service_started
+      conflict:
+        condition: service_started
+      audit:
+        condition: service_started
+
+volumes:
+  db-data:
+  file-data:
