@@ -1,0 +1,93 @@
+syntax = "proto3";
+
+package file.v1;
+
+option go_package = "filevault/gen/file/v1;filev1";
+
+// FileService manages file uploads (with content-hash deduplication),
+// storage, retrieval and optimistic-concurrency commits.
+service FileService {
+  rpc UploadFile(UploadFileRequest) returns (UploadFileResponse);
+  rpc CommitEdit(CommitEditRequest) returns (CommitEditResponse);
+  rpc GetFile(GetFileRequest) returns (GetFileResponse);
+  rpc ListFiles(ListFilesRequest) returns (ListFilesResponse);
+  rpc DownloadFile(DownloadFileRequest) returns (DownloadFileResponse);
+  rpc DeleteFile(DeleteFileRequest) returns (DeleteFileResponse);
+}
+
+message FileMetadata {
+  string id = 1;
+  string name = 2;
+  string owner_id = 3;
+  string owner_name = 4;
+  string team_id = 5;
+  int32 current_version = 6;
+  string content_hash = 7;
+  int64 size_bytes = 8;
+  string mime_type = 9;
+  int64 created_at_unix = 10;
+  int64 updated_at_unix = 11;
+}
+
+message UploadFileRequest {
+  string name = 1;
+  bytes content = 2;
+  string mime_type = 3;
+  string team_id = 4;
+  string comment = 5;
+}
+
+message UploadFileResponse {
+  FileMetadata file = 1;
+}
+
+message CommitEditRequest {
+  string file_id = 1;
+  bytes content = 2;
+  // Optimistic concurrency: the version the editor started from.
+  int32 base_version = 3;
+  string comment = 4;
+}
+
+message CommitEditResponse {
+  bool conflict = 1;
+  string conflict_id = 2;
+  int32 current_version = 3;
+  FileMetadata file = 4;
+}
+
+message GetFileRequest {
+  string file_id = 1;
+}
+
+message GetFileResponse {
+  FileMetadata file = 1;
+}
+
+message ListFilesRequest {
+  // Informational; the authenticated actor in context is authoritative.
+  string user_id = 1;
+}
+
+message ListFilesResponse {
+  repeated FileMetadata files = 1;
+}
+
+message DownloadFileRequest {
+  string file_id = 1;
+  // 0 means the current version.
+  int32 version = 2;
+}
+
+message DownloadFileResponse {
+  FileMetadata file = 1;
+  bytes content = 2;
+}
+
+message DeleteFileRequest {
+  string file_id = 1;
+}
+
+message DeleteFileResponse {
+  bool deleted = 1;
+}

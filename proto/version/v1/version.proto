@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package version.v1;
+
+option go_package = "filevault/gen/version/v1;versionv1";
+
+// VersionService tracks file versions and provides history, comparison
+// and non-destructive revert operations.
+service VersionService {
+  rpc GetHistory(GetHistoryRequest) returns (GetHistoryResponse);
+  rpc GetVersion(GetVersionRequest) returns (GetVersionResponse);
+  rpc CompareVersions(CompareVersionsRequest) returns (CompareVersionsResponse);
+  rpc RevertToVersion(RevertToVersionRequest) returns (RevertToVersionResponse);
+}
+
+message FileVersion {
+  int32 number = 1;
+  string content_hash = 2;
+  int64 size_bytes = 3;
+  string created_by = 4;
+  string created_by_name = 5;
+  string comment = 6;
+  int64 created_at_unix = 7;
+}
+
+message GetHistoryRequest {
+  string file_id = 1;
+}
+
+message GetHistoryResponse {
+  repeated FileVersion versions = 1;
+}
+
+message GetVersionRequest {
+  string file_id = 1;
+  int32 number = 2;
+}
+
+message GetVersionResponse {
+  FileVersion version = 1;
+  bytes content = 2;
+}
+
+message CompareVersionsRequest {
+  string file_id = 1;
+  int32 from = 2;
+  int32 to = 3;
+}
+
+message DiffLine {
+  // SAME, ADD, DEL
+  string op = 1;
+  int32 from_line = 2;
+  int32 to_line = 3;
+  string text = 4;
+}
+
+message CompareVersionsResponse {
+  repeated DiffLine lines = 1;
+  int32 additions = 2;
+  int32 deletions = 3;
+}
+
+message RevertToVersionRequest {
+  string file_id = 1;
+  int32 version = 2;
+  string comment = 3;
+}
+
+message RevertToVersionResponse {
+  FileVersion version = 1;
+}

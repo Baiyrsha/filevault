@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package audit.v1;
+
+option go_package = "filevault/gen/audit/v1;auditv1";
+
+// AuditService appends immutable records of user actions for traceability.
+// The backing audit_logs table is append-only (enforced by a DB trigger).
+service AuditService {
+  rpc Log(LogRequest) returns (LogResponse);
+  rpc List(ListAuditRequest) returns (ListAuditResponse);
+}
+
+message AuditEntry {
+  int64 id = 1;
+  string actor_id = 2;
+  string actor_name = 3;
+  string action = 4;
+  string resource_type = 5;
+  string resource_id = 6;
+  string detail = 7;
+  int64 at_unix = 8;
+}
+
+message LogRequest {
+  string actor_id = 1;
+  string actor_name = 2;
+  string action = 3;
+  string resource_type = 4;
+  string resource_id = 5;
+  // JSON object string.
+  string detail = 6;
+}
+
+message LogResponse {
+  bool recorded = 1;
+}
+
+message ListAuditRequest {
+  string actor_id = 1;
+  string action = 2;
+  string resource_id = 3;
+  int32 limit = 4;
+}
+
+message ListAuditResponse {
+  repeated AuditEntry entries = 1;
+}
