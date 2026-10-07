@@ -103,6 +103,9 @@ func (s *server) GetConflict(ctx context.Context, req *conflictv1.GetConflictReq
 	if err != nil {
 		return nil, err
 	}
+	if err := s.perm.Require(ctx, c.FileId, "read"); err != nil {
+		return nil, err
+	}
 	return &conflictv1.GetConflictResponse{Conflict: c}, nil
 }
 
