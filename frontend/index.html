@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TeamVault — shared files with version control</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Authentication -->
+  <section id="auth-screen" class="auth-screen" hidden>
+    <div class="auth-card">
+      <div class="brand">
+        <span class="brand-mark">◨</span>
+        <h1>TeamVault</h1>
+        <p class="muted">Secure file sharing with version control for teams</p>
+      </div>
+
+      <form id="login-form">
+        <h2>Sign in</h2>
+        <label>Username <input name="username" autocomplete="username" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="btn primary" type="submit">Sign in</button>
+        <p class="muted center">No account? <a href="#" data-toggle="register">Create one</a></p>
+      </form>
+
+      <form id="register-form" hidden>
+        <h2>Create account</h2>
+        <label>Username <input name="username" autocomplete="username" required minlength="3" maxlength="32"></label>
+        <label>Email <input name="email" type="email" autocomplete="email" required></label>
+        <label>Password <input name="password" type="password" autocomplete="new-password" required minlength="8"></label>
+        <button class="btn primary" type="submit">Create account</button>
+        <p class="muted center">Already registered? <a href="#" data-toggle="login">Sign in</a></p>
+      </form>
+
+      <p id="auth-error" class="error" hidden></p>
+    </div>
+  </section>
+
+  <!-- Application -->
+  <div id="main-screen" class="app" hidden>
+    <header class="topbar">
+      <div class="brand small" data-nav="files">
+        <span class="brand-mark">◨</span> TeamVault
+      </div>
+      <nav class="topnav">
+        <button data-nav="files" class="nav-btn">Files</button>
+        <button data-nav="teams" class="nav-btn">Teams</button>
+        <button data-nav="audit" class="nav-btn">Audit log</button>
+      </nav>
+      <div class="userbox">
+        <span id="user-name" class="muted"></span>
+        <button id="logout-btn" class="btn ghost">Sign out</button>
+      </div>
+    </header>
+    <main id="view" class="view"></main>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
