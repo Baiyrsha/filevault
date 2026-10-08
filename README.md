@@ -25,13 +25,13 @@ HTML/CSS/JS frontend.
 
 ```bash
 docker compose up --build
-# UI: http://localhost:8080
+# UI: http://localhost:8090
 ```
 
-If port 8080 is taken on your machine:
+The host port is configurable (`GATEWAY_PORT`, default 8090):
 
 ```bash
-GATEWAY_PORT=8090 docker compose up --build
+GATEWAY_PORT=8080 docker compose up --build
 ```
 
 Secrets default to development values; override them for anything real:
@@ -54,7 +54,7 @@ go run ./conflict-service        # :50055
 go run ./auth-service            # :50051
 go run ./file-service            # :50052
 go run ./version-service         # :50053
-FRONTEND_DIR=./frontend go run ./gateway   # :8080
+FRONTEND_DIR=./frontend GATEWAY_ADDR=:8090 go run ./gateway   # http://localhost:8090
 ```
 
 Every service runs database migrations automatically at startup.

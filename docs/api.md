@@ -1,6 +1,6 @@
 # REST API reference
 
-Base URL: `http://localhost:8080` (gateway). All endpoints return JSON
+Base URL: `http://localhost:8090` (gateway; override with `GATEWAY_PORT`). All endpoints return JSON
 (`Content-Type: application/json; charset=utf-8`) unless noted.
 
 **Authentication** — send `Authorization: Bearer <token>` on every endpoint

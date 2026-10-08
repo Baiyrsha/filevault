@@ -125,4 +125,4 @@ of copying data. File history, diffs and downloads never mutate blobs.
 | `GATEWAY_ADDR` | `:8080` | gateway |
 | `FRONTEND_DIR` | `./frontend` | gateway |
 | `AUTH_TOKEN_TTL` | `24h` | auth |
-| `GATEWAY_PORT` (compose) | `8080` | host port for the gateway |
+| `GATEWAY_PORT` (compose) | `8090` | host port for the gateway |
