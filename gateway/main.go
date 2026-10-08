@@ -78,6 +78,8 @@ func main() {
 		srv.Shutdown(shCtx) //nolint:errcheck
 	}()
 	slog.Info("gateway listening", "addr", addr)
+	publicURL := config.Get("GATEWAY_PUBLIC_URL", "http://localhost"+addr)
+	slog.Info("TeamVault UI ready", "open", publicURL)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("serve failed", "error", err)
 		os.Exit(1)
