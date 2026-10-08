@@ -6,12 +6,27 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 const state = {
   token: localStorage.getItem("fv_token") || "",
-  user: JSON.parse(localStorage.getItem("fv_user") || "null"),
+  user: loadStoredUser(),
   view: "files",
   fileId: null,
 };
 
 /* ---------------- API ---------------- */
+
+function loadStoredUser() {
+  try {
+    return JSON.parse(localStorage.getItem("fv_user") || "null");
+  } catch {
+    return null;
+  }
+}
+
+function showAuthError(msg) {
+  const el = $("#auth-error");
+  if (!el) return;
+  el.textContent = msg;
+  el.hidden = false;
+}
 
 async function api(path, { method = "GET", body, form } = {}) {
   const headers = {};
@@ -24,11 +39,14 @@ async function api(path, { method = "GET", body, form } = {}) {
     payload = form;
   }
   const res = await fetch(path, { method, headers, body: payload });
-  if (res.status === 401) {
-    logout();
-    throw new Error("Session expired, please sign in again");
-  }
   const data = await res.json().catch(() => ({}));
+  const isAuthEndpoint = path.startsWith("/api/auth/");
+  if (res.status === 401 && !isAuthEndpoint) {
+    const msg = data.error || "Session expired, please sign in again";
+    if (state.token) logout();
+    showAuthError(msg);
+    throw new Error(msg);
+  }
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
@@ -64,6 +82,7 @@ function fmtDate(unix) {
 function showAuth() {
   $("#auth-screen").hidden = false;
   $("#main-screen").hidden = true;
+  $("#auth-error").hidden = true;
 }
 
 function showApp() {
@@ -94,11 +113,15 @@ function bindAuthForms() {
 
   $("#login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    $("#auth-error").hidden = true;
     const f = new FormData(e.target);
     try {
       const data = await api("/api/auth/login", {
         method: "POST",
-        body: { username: f.get("username"), password: f.get("password") },
+        body: {
+          username: String(f.get("username")).trim(),
+          password: f.get("password"),
+        },
       });
       state.token = data.token;
       state.user = data.user;
@@ -114,13 +137,14 @@ function bindAuthForms() {
 
   $("#register-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    $("#auth-error").hidden = true;
     const f = new FormData(e.target);
     try {
       await api("/api/auth/register", {
         method: "POST",
         body: {
-          username: f.get("username"),
-          email: f.get("email"),
+          username: String(f.get("username")).trim(),
+          email: String(f.get("email")).trim(),
           password: f.get("password"),
         },
       });
