@@ -89,6 +89,7 @@ services:
     environment:
       <<: *app-env
       GATEWAY_ADDR: ":8080"
+      GATEWAY_PUBLIC_URL: "http://localhost:${GATEWAY_PORT:-8090}"
       FRONTEND_DIR: /app/frontend
     depends_on:
       db:
