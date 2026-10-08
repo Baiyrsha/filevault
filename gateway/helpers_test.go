@@ -96,3 +96,18 @@ func TestStaticRejectsPathTraversal(t *testing.T) {
 		}
 	}
 }
+
+func TestStaticSendsNoCache(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "app.js"), []byte("console.log(1)"), 0o644) //nolint:errcheck
+	g := &gateway{frontend: dir}
+
+	rec := httptest.NewRecorder()
+	g.handleStatic(rec, httptest.NewRequest(http.MethodGet, "/app.js", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("Cache-Control = %q, want no-cache", got)
+	}
+}
