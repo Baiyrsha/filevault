@@ -42,6 +42,29 @@ JWT_SECRET=... SERVICE_TOKEN=... docker compose up -d
 
 Stop and delete data: `docker compose down -v`.
 
+## Demo accounts
+
+Seed a demo team, a shared file and three accounts (idempotent — safe to run
+any time):
+
+```powershell
+pwsh scripts/seed.ps1                       # default http://localhost:8090
+# or: bash scripts/seed.sh                  # requires curl + jq
+```
+
+| Username | Password    | Role in team `design` | Notes |
+|----------|-------------|-----------------------|-------|
+| `alice`  | `alice1234` | owner                 | uploaded `welcome.txt` |
+| `bob`    | `bob12345`  | member                | sees the shared file |
+| `carol`  | `carol1234` | admin                 | |
+
+Sign in at http://localhost:8090. To try conflict resolution, open the app as
+`alice` and `bob` in two browsers and edit `welcome.txt` without reloading —
+the second save gets a 409 and a merge preview.
+
+Accounts live in the database volume; after `docker compose down -v` run the
+seeder again.
+
 ## Local development
 
 ```bash
