@@ -9,8 +9,10 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// MaxMsgSize bounds file payloads in both directions.
-const MaxMsgSize = 64 << 20 // 64 MiB
+// MaxMsgSize bounds file payloads in both directions. It is deliberately a
+// little larger than the gateway's HTTP upload cap so that a maximum-size
+// upload still fits once protobuf framing and other request fields are added.
+const MaxMsgSize = 72 << 20 // 72 MiB
 
 // ServerOptions returns standard server options for every service.
 func ServerOptions(extra ...grpc.ServerOption) []grpc.ServerOption {

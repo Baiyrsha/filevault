@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
 	"strings"
@@ -72,6 +73,13 @@ func writeError(w http.ResponseWriter, code int, msg string) {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	if ct := r.Header.Get("Content-Type"); ct != "" {
+		mediaType, _, err := mime.ParseMediaType(ct)
+		if err != nil || mediaType != "application/json" {
+			writeError(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+			return false
+		}
+	}
 	body := http.MaxBytesReader(w, r.Body, 1<<20)
 	defer body.Close()
 	if err := json.NewDecoder(body).Decode(dst); err != nil {
@@ -86,7 +94,7 @@ func httpStatus(err error) int {
 	switch status.Code(err) {
 	case codes.OK:
 		return http.StatusOK
-	case codes.InvalidArgument:
+	case codes.InvalidArgument, codes.OutOfRange:
 		return http.StatusBadRequest
 	case codes.Unauthenticated:
 		return http.StatusUnauthorized
@@ -98,18 +106,31 @@ func httpStatus(err error) int {
 		return http.StatusConflict
 	case codes.ResourceExhausted:
 		return http.StatusRequestEntityTooLarge
+	case codes.Unavailable:
+		return http.StatusServiceUnavailable
+	case codes.DeadlineExceeded:
+		return http.StatusGatewayTimeout
+	case codes.Unimplemented:
+		return http.StatusNotImplemented
 	default:
 		return http.StatusInternalServerError
 	}
 }
 
-// writeGRPCErr renders a gRPC error as a JSON HTTP error.
+// writeGRPCErr renders a gRPC error as a JSON HTTP error. Messages that could
+// expose internal details are replaced with a generic description.
 func writeGRPCErr(w http.ResponseWriter, err error) {
 	code := httpStatus(err)
 	msg := status.Convert(err).Message()
-	if code == http.StatusInternalServerError {
+	switch code {
+	case http.StatusInternalServerError:
 		slog.Error("grpc call failed", "code", status.Code(err).String(), "error", err)
 		msg = "internal error"
+	case http.StatusServiceUnavailable:
+		slog.Warn("upstream unavailable", "code", status.Code(err).String(), "error", err)
+		msg = "service temporarily unavailable"
+	case http.StatusGatewayTimeout:
+		msg = "upstream request timed out"
 	}
 	writeError(w, code, msg)
 }

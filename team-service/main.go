@@ -16,6 +16,7 @@ import (
 	"filevault/pkg/config"
 	"filevault/pkg/db"
 	"filevault/pkg/grpcutil"
+	"filevault/pkg/logging"
 	"filevault/pkg/middleware"
 
 	"google.golang.org/grpc"
@@ -26,6 +27,7 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	logging.Init("team-service")
 
 	addr := config.Get("SERVICE_ADDR", ":50054")
 	dsn := config.Get("DATABASE_URL", "postgres://filevault:filevault@localhost:5432/filevault?sslmode=disable")
@@ -49,7 +51,10 @@ func main() {
 	defer auditClient.Close()
 
 	srv := grpc.NewServer(grpcutil.ServerOptions(
-		grpc.UnaryInterceptor(middleware.UnaryServerInterceptor("team-service")),
+		grpc.ChainUnaryInterceptor(
+			middleware.UnaryServerLoggingInterceptor(),
+			middleware.UnaryServerInterceptor("team-service"),
+		),
 	)...)
 	teamv1.RegisterTeamServiceServer(srv, &server{pool: pool, audit: auditClient})
 	healthpb.RegisterHealthServer(srv, health.NewServer())

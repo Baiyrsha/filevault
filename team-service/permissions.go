@@ -143,11 +143,18 @@ func (s *server) ListPermissions(ctx context.Context, req *teamv1.ListPermission
 
 // CheckAccess is the authoritative authorisation RPC used by other services.
 func (s *server) CheckAccess(ctx context.Context, req *teamv1.CheckAccessRequest) (*teamv1.CheckAccessResponse, error) {
-	if _, err := requireActor(ctx); err != nil {
+	a, err := requireActor(ctx)
+	if err != nil {
 		return nil, err
 	}
 	if !validFileRole(req.Action) {
 		return nil, status.Error(codes.InvalidArgument, "action must be read, edit or admin")
+	}
+	// End users may only check their own access; internal services may check
+	// on behalf of any user.
+	userID := req.UserId
+	if !a.IsService() {
+		userID = a.ID
 	}
 	fileID, role, err := s.lookupFile(ctx, req.FileId)
 	if errors.Is(err, errFileNotFound) {
@@ -156,7 +163,7 @@ func (s *server) CheckAccess(ctx context.Context, req *teamv1.CheckAccessRequest
 	if err != nil {
 		return nil, err
 	}
-	role = s.effectiveRole(ctx, fileID, req.UserId, role)
+	role = s.effectiveRole(ctx, fileID, userID, role)
 	reason := ""
 	if !grants(role, req.Action) {
 		reason = "missing " + req.Action + " permission on this file"
@@ -171,8 +178,15 @@ func (s *server) CheckAccess(ctx context.Context, req *teamv1.CheckAccessRequest
 // ListAccessibleFileIDs returns every file the user can read: owned files,
 // files of their teams, and files explicitly shared with them or their teams.
 func (s *server) ListAccessibleFileIDs(ctx context.Context, req *teamv1.ListAccessibleFileIDsRequest) (*teamv1.ListAccessibleFileIDsResponse, error) {
-	if _, err := requireActor(ctx); err != nil {
+	a, err := requireActor(ctx)
+	if err != nil {
 		return nil, err
+	}
+	// End users may only enumerate their own accessible files; internal
+	// services may query on behalf of any user.
+	userID := req.UserId
+	if !a.IsService() {
+		userID = a.ID
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT f.id FROM files f WHERE NOT f.is_deleted AND (
@@ -184,7 +198,7 @@ func (s *server) ListAccessibleFileIDs(ctx context.Context, req *teamv1.ListAcce
 					p.user_id = $1
 					OR (p.team_id IS NOT NULL AND EXISTS (
 						SELECT 1 FROM team_members tm2 WHERE tm2.team_id = p.team_id AND tm2.user_id = $1))))
-		)`, req.UserId)
+		)`, userID)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "list file ids: %v", err)
 	}
@@ -216,6 +230,9 @@ func (s *server) loadPermission(ctx context.Context, fileID, userID, teamID stri
 			&p.TeamId, &p.TeamName, &p.Role, &p.GrantedBy, &p.CreatedAtUnix)
 	}
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, status.Error(codes.NotFound, "permission not found")
+		}
 		return nil, status.Errorf(codes.Internal, "read permission: %v", err)
 	}
 	return p, nil
@@ -255,8 +272,12 @@ func (s *server) effectiveRole(ctx context.Context, fileID, userID, ownerID stri
 	}
 
 	var teamID string
-	if err := s.pool.QueryRow(ctx,
-		`SELECT COALESCE(team_id::text, '') FROM files WHERE id = $1`, fileID).Scan(&teamID); err == nil && teamID != "" {
+	err = s.pool.QueryRow(ctx,
+		`SELECT COALESCE(team_id::text, '') FROM files WHERE id = $1`, fileID).Scan(&teamID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return ""
+	}
+	if teamID != "" {
 		err = s.pool.QueryRow(ctx,
 			`SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2`,
 			teamID, userID).Scan(&role)
@@ -265,10 +286,13 @@ func (s *server) effectiveRole(ctx context.Context, fileID, userID, ownerID stri
 		}
 	}
 
+	// A file shared with a team the user belongs to grants a role. Pick the
+	// strongest grant deterministically rather than an arbitrary LIMIT 1 row.
 	err = s.pool.QueryRow(ctx, `
 		SELECT p.role FROM permissions p
 		JOIN team_members tm ON tm.team_id = p.team_id
 		WHERE p.file_id = $1 AND tm.user_id = $2
+		ORDER BY CASE p.role WHEN 'admin' THEN 3 WHEN 'edit' THEN 2 WHEN 'read' THEN 1 ELSE 0 END DESC
 		LIMIT 1`, fileID, userID).Scan(&role)
 	if err == nil {
 		return role

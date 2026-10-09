@@ -9,12 +9,12 @@ import (
 	filev1 "filevault/gen/file/v1"
 	"filevault/pkg/actor"
 	"filevault/pkg/audit"
+	"filevault/pkg/db"
 	"filevault/pkg/middleware"
 	"filevault/pkg/perm"
 	"filevault/pkg/storage"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -38,7 +38,10 @@ func (s *server) UploadFile(ctx context.Context, req *filev1.UploadFileRequest) 
 	if name == "" || len(name) > 255 {
 		return nil, status.Error(codes.InvalidArgument, "file name must be 1-255 characters")
 	}
-	if req.TeamId != "" && !a.IsService() {
+	if a.IsService() {
+		return nil, status.Error(codes.PermissionDenied, "services cannot own files")
+	}
+	if req.TeamId != "" {
 		if err := s.requireTeamMember(ctx, req.TeamId, a.ID); err != nil {
 			return nil, err
 		}
@@ -57,9 +60,6 @@ func (s *server) UploadFile(ctx context.Context, req *filev1.UploadFileRequest) 
 		comment = "initial upload"
 	}
 	owner := a.ID
-	if a.IsService() {
-		return nil, status.Error(codes.PermissionDenied, "services cannot own files")
-	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -201,7 +201,7 @@ func (s *server) tryCommit(ctx context.Context, a actor.Actor, fileID, hash stri
 		VALUES ($1, $2, $3, $4, $5, $6)`,
 		fileID, newVersion, hash, size, a.ID, comment,
 	); err != nil {
-		if isUniqueViolation(err) {
+		if db.IsUniqueViolation(err) {
 			return nil, status.Error(codes.FailedPrecondition, "concurrent write")
 		}
 		return nil, status.Errorf(codes.Internal, "insert version: %v", err)
@@ -378,9 +378,4 @@ func actorID(ctx context.Context) string {
 func actorName(ctx context.Context) string {
 	a, _ := actor.From(ctx)
 	return a.Username
-}
-
-func isUniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }

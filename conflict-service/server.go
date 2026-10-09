@@ -45,8 +45,17 @@ func scanConflict(row interface{ Scan(...any) error }) (*conflictv1.Conflict, er
 	return c, nil
 }
 
-// Detect is called by FileService after a failed optimistic commit.
+// Detect is called by FileService after a failed optimistic commit. It is an
+// internal operation: only trusted service callers may record conflicts, and
+// only they may assert who the detecting user was.
 func (s *server) Detect(ctx context.Context, req *conflictv1.DetectRequest) (*conflictv1.DetectResponse, error) {
+	a, err := requireActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !a.IsService() {
+		return nil, status.Error(codes.PermissionDenied, "Detect is an internal service operation")
+	}
 	if req.FileId == "" {
 		return nil, status.Error(codes.InvalidArgument, "file_id is required")
 	}
@@ -67,7 +76,7 @@ func (s *server) Detect(ctx context.Context, req *conflictv1.DetectRequest) (*co
 		Status:         "open",
 		DetectedBy:     req.DetectedBy,
 	}
-	err := s.pool.QueryRow(ctx, `
+	err = s.pool.QueryRow(ctx, `
 		INSERT INTO conflicts (file_id, base_version, current_version, incoming_hash, incoming_size, detected_by)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		RETURNING id, EXTRACT(EPOCH FROM detected_at)::bigint`,

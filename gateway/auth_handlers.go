@@ -5,6 +5,9 @@ import (
 	"strings"
 
 	authv1 "filevault/gen/auth/v1"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type credentials struct {
@@ -50,10 +53,10 @@ func (g *gateway) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *gateway) handleMe(w http.ResponseWriter, r *http.Request) {
-	id, username := actorFrom(r)
+	id, _ := actorFrom(r)
 	resp, err := g.auth.GetUser(svcCtx(r), &authv1.GetUserRequest{UserId: id})
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"id": id, "username": username})
+		writeGRPCErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": toUserDTO(resp.User)})
@@ -66,6 +69,9 @@ func (g *gateway) lookupUser(r *http.Request, username string) (string, error) {
 	})
 	if err != nil {
 		return "", err
+	}
+	if resp.User == nil {
+		return "", status.Error(codes.NotFound, "user not found")
 	}
 	return resp.User.Id, nil
 }

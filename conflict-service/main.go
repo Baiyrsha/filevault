@@ -17,6 +17,7 @@ import (
 	"filevault/pkg/config"
 	"filevault/pkg/db"
 	"filevault/pkg/grpcutil"
+	"filevault/pkg/logging"
 	"filevault/pkg/middleware"
 	"filevault/pkg/perm"
 	"filevault/pkg/storage"
@@ -29,6 +30,7 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	logging.Init("conflict-service")
 
 	addr := config.Get("SERVICE_ADDR", ":50055")
 	dsn := config.Get("DATABASE_URL", "postgres://filevault:filevault@localhost:5432/filevault?sslmode=disable")
@@ -47,7 +49,12 @@ func main() {
 		slog.Error("migrations failed", "error", err)
 		os.Exit(1)
 	}
-	store, err := storage.New(storageDir)
+	storeKey, err := storage.EncryptionKeyFromEnv()
+	if err != nil {
+		slog.Error("storage encryption key invalid", "error", err)
+		os.Exit(1)
+	}
+	store, err := storage.New(storageDir, storage.WithEncryptionKey(storeKey))
 	if err != nil {
 		slog.Error("storage unavailable", "error", err)
 		os.Exit(1)
@@ -72,7 +79,10 @@ func main() {
 	defer teamConn.Close()
 
 	srv := grpc.NewServer(grpcutil.ServerOptions(
-		grpc.UnaryInterceptor(middleware.UnaryServerInterceptor("conflict-service")),
+		grpc.ChainUnaryInterceptor(
+			middleware.UnaryServerLoggingInterceptor(),
+			middleware.UnaryServerInterceptor("conflict-service"),
+		),
 	)...)
 	conflictv1.RegisterConflictServiceServer(srv, &server{
 		pool:  pool,

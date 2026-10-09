@@ -49,15 +49,17 @@ health endpoint.
   service startups are safe
 - **auth** — JWT issue/parse (HS256), bcrypt helpers
 - **middleware** — server interceptor (user JWT **or** `x-service-token`),
-  client interceptor that propagates identity to the next hop
+  client interceptor that propagates identity to the next hop; a logging
+  interceptor that assigns a request id and emits one JSON log per RPC
 - **actor** — authenticated identity on the context (user id/username or
   service name)
+- **logging** — JSON `slog` setup + request-id context helpers
 - **storage** — content-addressable blob store: `Save` (SHA-256 dedup) and
-  `Open`; path-traversal hardened
+  `Open`; optional AES-256-GCM encryption at rest; path-traversal hardened
 - **diff** — LCS line diff with prefix/suffix trimming
 - **perm** — `Require(fileID, action)` → team-service `CheckAccess`
 - **audit** — sync log client (3 s timeout, failures never block the op)
-- **grpcutil / config** — dial options (64 MiB messages) and env helpers
+- **grpcutil / config** — dial options (72 MiB messages) and env helpers
 
 ## Authentication & authorization
 
@@ -112,6 +114,24 @@ Blob content is addressed by SHA-256 digest, so identical uploads are stored
 once. Versions reference `content_hash`; reverting re-points metadata instead
 of copying data. File history, diffs and downloads never mutate blobs.
 
+When `STORAGE_ENCRYPTION_KEY` is set (base64, 32 bytes) blobs are encrypted at
+rest with **AES-256-GCM**. The per-object key and nonce are derived
+deterministically from the master key and the digest (convergent encryption),
+so deduplication keeps working and only the digest's equality is revealed —
+which content addressing already exposes. Objects written before encryption was
+enabled (no `FVEN1` magic prefix) remain readable, so enabling the key is a
+non-breaking rollout; rotate by re-uploading blobs under the new key.
+
+## Observability
+
+Every process installs the same JSON `slog` handler tagged with its service
+name (`pkg/logging`). The gateway assigns or honours an incoming `X-Request-ID`,
+returns it on the response and forwards it in gRPC metadata; each service's
+logging interceptor continues the same id, so a single request can be traced
+across the gateway and all six services. Because logs are newline-delimited
+JSON, they can be collected centrally (e.g. Docker/Kubernetes log drivers)
+without per-service parsing rules.
+
 ## Configuration
 
 | Variable | Default | Used by |
@@ -119,10 +139,13 @@ of copying data. File history, diffs and downloads never mutate blobs.
 | `DATABASE_URL` | `postgres://filevault:filevault@localhost:5432/filevault?sslmode=disable` | all DB-backed services |
 | `JWT_SECRET` | — (required) | auth, gateway, middleware |
 | `SERVICE_TOKEN` | — (required) | all services (internal calls) |
+| `STORAGE_ENCRYPTION_KEY` | — (encryption off) | file, version, conflict (base64, 32 bytes) |
 | `SERVICE_ADDR` | per service | each service |
 | `*_SERVICE_ADDR` | `localhost:5005x` | gateway + dependent services |
 | `STORAGE_DIR` | `./storage` | file, version, conflict |
 | `GATEWAY_ADDR` | `:8080` | gateway |
 | `FRONTEND_DIR` | `./frontend` | gateway |
+| `DB_MAX_CONNS` | pgx default | all DB-backed services |
+| `DB_MAX_CONN_LIFETIME` / `DB_MAX_CONN_IDLE_TIME` | `1h` / `30m` | all DB-backed services |
 | `AUTH_TOKEN_TTL` | `24h` | auth |
 | `GATEWAY_PORT` (compose) | `8090` | host port for the gateway |
