@@ -31,10 +31,16 @@ var (
 	ErrInvalidToken = errors.New("invalid token")
 	// ErrInvalidPassword signals a bad password without revealing which.
 	ErrInvalidPassword = errors.New("invalid credentials")
+	// ErrEmptySecret is returned when a JWT operation is attempted without a
+	// signing secret; an empty key would make token forgery trivial.
+	ErrEmptySecret = errors.New("jwt secret is not configured")
 )
 
 // IssueToken creates a signed JWT for the given user.
 func IssueToken(secret, userID, username string, ttl time.Duration) (string, error) {
+	if secret == "" {
+		return "", ErrEmptySecret
+	}
 	now := time.Now()
 	claims := Claims{
 		Username: username,
@@ -50,13 +56,16 @@ func IssueToken(secret, userID, username string, ttl time.Duration) (string, err
 
 // ParseToken validates a JWT and returns its subject (user id) and username.
 func ParseToken(secret, token string) (userID, username string, err error) {
+	if secret == "" {
+		return "", "", ErrEmptySecret
+	}
 	claims := &Claims{}
 	parsed, err := jwt.ParseWithClaims(token, claims, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("%w: unexpected signing method %v", ErrInvalidToken, t.Header["alg"])
 		}
 		return []byte(secret), nil
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
 	if err != nil || !parsed.Valid {
 		return "", "", ErrInvalidToken
 	}
