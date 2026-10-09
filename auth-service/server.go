@@ -12,9 +12,9 @@ import (
 	"filevault/pkg/actor"
 	"filevault/pkg/audit"
 	"filevault/pkg/auth"
+	"filevault/pkg/db"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -50,6 +50,10 @@ func (s *server) Register(ctx context.Context, req *authv1.RegisterRequest) (*au
 		return nil, status.Error(codes.InvalidArgument, "invalid email address")
 	case len(req.Password) < 8:
 		return nil, status.Error(codes.InvalidArgument, "password must be at least 8 characters")
+	case len(req.Password) > 72:
+		// bcrypt only considers the first 72 bytes; reject longer inputs
+		// rather than silently truncating them.
+		return nil, status.Error(codes.InvalidArgument, "password must be at most 72 bytes")
 	}
 
 	hash, err := auth.HashPassword(req.Password)
@@ -65,7 +69,7 @@ func (s *server) Register(ctx context.Context, req *authv1.RegisterRequest) (*au
 		username, email, hash,
 	).Scan(&u.Id, &u.Username, &u.Email, &u.CreatedAtUnix)
 	if err != nil {
-		if isUniqueViolation(err) {
+		if db.IsUniqueViolation(err) {
 			return nil, status.Error(codes.AlreadyExists, "username or email already taken")
 		}
 		return nil, status.Errorf(codes.Internal, "insert user: %v", err)
@@ -118,18 +122,24 @@ func (s *server) ValidateToken(ctx context.Context, req *authv1.ValidateTokenReq
 }
 
 func (s *server) GetUser(ctx context.Context, req *authv1.GetUserRequest) (*authv1.GetUserResponse, error) {
-	if _, ok := actor.From(ctx); !ok {
+	a, ok := actor.From(ctx)
+	if !ok {
 		return nil, status.Error(codes.Unauthenticated, "missing credentials")
 	}
 	u, err := s.getUserByID(ctx, req.UserId)
 	if err != nil {
 		return nil, err
 	}
+	// Email is private: only the account owner or an internal service may see it.
+	if !a.IsService() && a.ID != u.Id {
+		u.Email = ""
+	}
 	return &authv1.GetUserResponse{User: u}, nil
 }
 
 func (s *server) GetUserByUsername(ctx context.Context, req *authv1.GetUserByUsernameRequest) (*authv1.GetUserByUsernameResponse, error) {
-	if _, ok := actor.From(ctx); !ok {
+	a, ok := actor.From(ctx)
+	if !ok {
 		return nil, status.Error(codes.Unauthenticated, "missing credentials")
 	}
 	var u authv1.User
@@ -142,6 +152,10 @@ func (s *server) GetUserByUsername(ctx context.Context, req *authv1.GetUserByUse
 			return nil, status.Error(codes.NotFound, "user not found")
 		}
 		return nil, status.Errorf(codes.Internal, "lookup user: %v", err)
+	}
+	// Email is private: only an internal service may see it here.
+	if !a.IsService() {
+		u.Email = ""
 	}
 	return &authv1.GetUserByUsernameResponse{User: &u}, nil
 }
@@ -158,9 +172,4 @@ func (s *server) getUserByID(ctx context.Context, id string) (*authv1.User, erro
 		return nil, status.Errorf(codes.Internal, "lookup user: %v", err)
 	}
 	return &u, nil
-}
-
-func isUniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }

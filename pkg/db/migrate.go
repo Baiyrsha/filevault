@@ -2,13 +2,17 @@ package db
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -27,6 +31,11 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	defer conn.Release()
 
+	// Bound how long we wait for the migration lock so a stuck peer cannot
+	// hang service startup forever.
+	if _, err := conn.Exec(ctx, "SET lock_timeout = '30s'"); err != nil {
+		return fmt.Errorf("set lock_timeout: %w", err)
+	}
 	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", advisoryLockKey); err != nil {
 		return fmt.Errorf("advisory lock: %w", err)
 	}
@@ -34,9 +43,14 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 
 	if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version INT PRIMARY KEY,
-		applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		applied_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		checksum TEXT
 	)`); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
+	}
+	if _, err := conn.Exec(ctx,
+		"ALTER TABLE schema_migrations ADD COLUMN IF NOT EXISTS checksum TEXT"); err != nil {
+		return fmt.Errorf("add checksum column: %w", err)
 	}
 
 	entries, err := fs.Glob(migrationsFS, "migrations/*.sql")
@@ -50,19 +64,29 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		if err != nil {
 			return err
 		}
-		var exists bool
-		if err := conn.QueryRow(ctx,
-			"SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=$1)", version,
-		).Scan(&exists); err != nil {
-			return fmt.Errorf("check migration %d: %w", version, err)
-		}
-		if exists {
-			continue
-		}
 		body, err := migrationsFS.ReadFile(name)
 		if err != nil {
 			return err
 		}
+		sum := sha256.Sum256(body)
+		checksum := hex.EncodeToString(sum[:])
+
+		var stored string
+		err = conn.QueryRow(ctx,
+			"SELECT checksum FROM schema_migrations WHERE version=$1", version,
+		).Scan(&stored)
+		switch {
+		case err == nil:
+			if stored != "" && stored != checksum {
+				return fmt.Errorf("migration %d already applied but its contents changed", version)
+			}
+			continue
+		case errors.Is(err, pgx.ErrNoRows):
+			// Not applied yet; fall through.
+		default:
+			return fmt.Errorf("check migration %d: %w", version, err)
+		}
+
 		tx, err := conn.Begin(ctx)
 		if err != nil {
 			return err
@@ -71,7 +95,9 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 			tx.Rollback(ctx) //nolint:errcheck
 			return fmt.Errorf("apply %s: %w", name, err)
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO schema_migrations (version) VALUES ($1)", version); err != nil {
+		if _, err := tx.Exec(ctx,
+			"INSERT INTO schema_migrations (version, checksum) VALUES ($1, $2)", version, checksum,
+		); err != nil {
 			tx.Rollback(ctx) //nolint:errcheck
 			return fmt.Errorf("record %s: %w", name, err)
 		}

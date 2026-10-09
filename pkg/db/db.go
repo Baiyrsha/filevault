@@ -3,7 +3,11 @@ package db
 import (
 	"context"
 	"fmt"
+	"os"
+	"strconv"
 	"time"
+
+	"filevault/pkg/config"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -16,7 +20,13 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse database url: %w", err)
 	}
-	cfg.MaxConns = 10
+	// Only override the pool size when explicitly configured via env; this
+	// leaves a pool_max_conns value in the DSN in effect.
+	if n, err := strconv.Atoi(os.Getenv("DB_MAX_CONNS")); err == nil && n > 0 {
+		cfg.MaxConns = int32(n)
+	}
+	cfg.MaxConnLifetime = config.GetDuration("DB_MAX_CONN_LIFETIME", time.Hour)
+	cfg.MaxConnIdleTime = config.GetDuration("DB_MAX_CONN_IDLE_TIME", 30*time.Minute)
 
 	var lastErr error
 	for attempt := 1; ; attempt++ {

@@ -82,6 +82,10 @@ func ThreeWayMerge(base, current, incoming string) (merged string, clean bool) {
 	var out []string
 	basePos, ia, ib := 0, 0, 0
 	clean = true
+	// lastFrom tracks which side supplied the final line when a change
+	// touches the end of the base, so the trailing-newline state can be
+	// reproduced faithfully.
+	lastFrom := ""
 
 	for ia < len(hc) || ib < len(hi) {
 		rs := len(b)
@@ -125,10 +129,19 @@ func ThreeWayMerge(base, current, incoming string) (merged string, clean bool) {
 		switch {
 		case equalLines(curSeg, seg):
 			out = append(out, incSeg...)
+			if re == len(b) {
+				lastFrom = "incoming"
+			}
 		case equalLines(incSeg, seg):
 			out = append(out, curSeg...)
+			if re == len(b) {
+				lastFrom = "current"
+			}
 		case equalLines(curSeg, incSeg):
 			out = append(out, curSeg...)
+			if re == len(b) {
+				lastFrom = "current"
+			}
 		default:
 			clean = false
 			out = append(out, "<<<<<<< ours")
@@ -138,15 +151,39 @@ func ThreeWayMerge(base, current, incoming string) (merged string, clean bool) {
 			out = append(out, "=======")
 			out = append(out, incSeg...)
 			out = append(out, ">>>>>>> theirs")
+			if re == len(b) {
+				lastFrom = "conflict"
+			}
 		}
 		basePos = re
 	}
 	out = append(out, b[basePos:]...)
 
 	merged = strings.Join(out, "\n")
-	if strings.HasSuffix(current, "\n") || strings.HasSuffix(incoming, "\n") ||
-		(current == "" && base == "" && incoming != "") {
-		merged += "\n"
+	// Determine the trailing newline from whichever content actually ends
+	// the merged result: an unchanged base tail, or the side that produced
+	// the final changed line.
+	switch {
+	case basePos < len(b):
+		if strings.HasSuffix(base, "\n") {
+			merged += "\n"
+		}
+	case lastFrom == "current":
+		if strings.HasSuffix(current, "\n") {
+			merged += "\n"
+		}
+	case lastFrom == "incoming":
+		if strings.HasSuffix(incoming, "\n") {
+			merged += "\n"
+		}
+	case lastFrom == "conflict":
+		if strings.HasSuffix(current, "\n") || strings.HasSuffix(incoming, "\n") {
+			merged += "\n"
+		}
+	default:
+		if strings.HasSuffix(base, "\n") {
+			merged += "\n"
+		}
 	}
 	return merged, clean
 }

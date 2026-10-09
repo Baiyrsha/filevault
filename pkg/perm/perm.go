@@ -5,6 +5,7 @@ package perm
 import (
 	"context"
 	"fmt"
+	"time"
 
 	teamv1 "filevault/gen/team/v1"
 	"filevault/pkg/actor"
@@ -14,6 +15,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+// checkTimeout bounds how long an authorisation check may take so a hung
+// team-service cannot pin request-handling goroutines indefinitely.
+const checkTimeout = 5 * time.Second
 
 // Checker requires the caller to hold the given action on a file.
 type Checker struct {
@@ -37,13 +42,20 @@ func (c *Checker) Require(ctx context.Context, fileID, action string) error {
 		return nil
 	}
 	ctx = middleware.WithServiceIdentity(ctx, "perm-checker")
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
 	resp, err := c.teams.CheckAccess(ctx, &teamv1.CheckAccessRequest{
 		UserId: a.ID,
 		FileId: fileID,
 		Action: action,
 	})
 	if err != nil {
-		return status.Errorf(codes.Internal, "access check failed: %v", err)
+		// Preserve the status code (NotFound, InvalidArgument, Unavailable)
+		// raised by team-service instead of flattening everything to Internal.
+		return err
+	}
+	if resp == nil {
+		return status.Error(codes.Internal, "access check returned no response")
 	}
 	if !resp.Allowed {
 		reason := resp.Reason

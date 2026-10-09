@@ -28,8 +28,10 @@ import (
 const (
 	serviceToken = "itest-shared-secret"
 	jwtSecret    = "itest-jwt-secret"
-	pgImage      = "postgres:16-alpine"
-	pgName       = "filevault-itest-pg"
+	// 32-byte AES key (base64) so the stack exercises encryption at rest.
+	storageKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+	pgImage    = "postgres:16-alpine"
+	pgName     = "filevault-itest-pg"
 )
 
 var (
@@ -213,6 +215,7 @@ func setupStack(t *testing.T) string {
 		"DATABASE_URL=" + dsn,
 		"SERVICE_TOKEN=" + serviceToken,
 		"JWT_SECRET=" + jwtSecret,
+		"STORAGE_ENCRYPTION_KEY=" + storageKey,
 		"AUDIT_SERVICE_ADDR=" + addr("audit"),
 		"STORAGE_DIR=" + storage,
 	}
@@ -374,6 +377,18 @@ func TestEndToEnd(t *testing.T) {
 	wantStatus(t, "GET /", status, http.StatusOK, string(raw))
 	if !strings.Contains(string(raw), "TeamVault") {
 		t.Fatalf("index.html missing brand, got: %.200s", raw)
+	}
+
+	// --- correlation id is assigned and echoed ---
+	traceReq, _ := http.NewRequest(http.MethodGet, base+"/", nil)
+	traceReq.Header.Set("X-Request-ID", "trace-itest")
+	traceRes, err := http.DefaultClient.Do(traceReq)
+	if err != nil {
+		t.Fatalf("trace request: %v", err)
+	}
+	traceRes.Body.Close()
+	if got := traceRes.Header.Get("X-Request-ID"); got != "trace-itest" {
+		t.Fatalf("X-Request-ID = %q, want trace-itest", got)
 	}
 
 	// --- unauthenticated access is rejected ---

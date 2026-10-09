@@ -16,6 +16,7 @@ import (
 	"filevault/pkg/config"
 	"filevault/pkg/db"
 	"filevault/pkg/grpcutil"
+	"filevault/pkg/logging"
 	"filevault/pkg/middleware"
 	"filevault/pkg/perm"
 	"filevault/pkg/storage"
@@ -28,6 +29,7 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	logging.Init("version-service")
 
 	addr := config.Get("SERVICE_ADDR", ":50053")
 	dsn := config.Get("DATABASE_URL", "postgres://filevault:filevault@localhost:5432/filevault?sslmode=disable")
@@ -47,7 +49,12 @@ func main() {
 		os.Exit(1)
 	}
 
-	store, err := storage.New(storageDir)
+	storeKey, err := storage.EncryptionKeyFromEnv()
+	if err != nil {
+		slog.Error("storage encryption key invalid", "error", err)
+		os.Exit(1)
+	}
+	store, err := storage.New(storageDir, storage.WithEncryptionKey(storeKey))
 	if err != nil {
 		slog.Error("storage unavailable", "error", err)
 		os.Exit(1)
@@ -72,7 +79,10 @@ func main() {
 	defer teamConn.Close()
 
 	srv := grpc.NewServer(grpcutil.ServerOptions(
-		grpc.UnaryInterceptor(middleware.UnaryServerInterceptor("version-service")),
+		grpc.ChainUnaryInterceptor(
+			middleware.UnaryServerLoggingInterceptor(),
+			middleware.UnaryServerInterceptor("version-service"),
+		),
 	)...)
 	versionv1.RegisterVersionServiceServer(srv, &server{
 		pool:  pool,

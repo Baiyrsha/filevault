@@ -108,6 +108,15 @@ func (s *server) CompareVersions(ctx context.Context, req *versionv1.CompareVers
 	if !utf8.Valid(old) || !utf8.Valid(cur) {
 		return nil, status.Error(codes.InvalidArgument, "cannot diff binary files")
 	}
+	return buildDiff(old, cur)
+}
+
+// buildDiff computes a line diff between two text revisions, rejecting
+// non-UTF-8 (binary) content.
+func buildDiff(old, cur []byte) (*versionv1.CompareVersionsResponse, error) {
+	if !utf8.Valid(old) || !utf8.Valid(cur) {
+		return nil, status.Error(codes.InvalidArgument, "cannot diff binary files")
+	}
 	ops, adds, dels := diff.Lines(string(old), string(cur))
 	resp := &versionv1.CompareVersionsResponse{Additions: int32(adds), Deletions: int32(dels)}
 	for _, op := range ops {
@@ -166,7 +175,7 @@ func (s *server) RevertToVersion(ctx context.Context, req *versionv1.RevertToVer
 			Comment:     comment,
 		})
 		if err != nil {
-			return nil, status.Errorf(codes.Internal, "commit revert: %v", err)
+			return nil, err
 		}
 		if !resp.Conflict {
 			committed = resp.CurrentVersion

@@ -16,6 +16,7 @@ import (
 	"filevault/pkg/config"
 	"filevault/pkg/db"
 	"filevault/pkg/grpcutil"
+	"filevault/pkg/logging"
 	"filevault/pkg/middleware"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -34,6 +35,7 @@ type server struct {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	logging.Init("audit-service")
 
 	addr := config.Get("SERVICE_ADDR", ":50056")
 	dsn := config.Get("DATABASE_URL", "postgres://filevault:filevault@localhost:5432/filevault?sslmode=disable")
@@ -50,7 +52,10 @@ func main() {
 	}
 
 	srv := grpc.NewServer(grpcutil.ServerOptions(
-		grpc.UnaryInterceptor(middleware.UnaryServerInterceptor("audit-service")),
+		grpc.ChainUnaryInterceptor(
+			middleware.UnaryServerLoggingInterceptor(),
+			middleware.UnaryServerInterceptor("audit-service"),
+		),
 	)...)
 	auditv1.RegisterAuditServiceServer(srv, &server{pool: pool})
 	healthpb.RegisterHealthServer(srv, health.NewServer())
@@ -72,6 +77,15 @@ func main() {
 }
 
 func (s *server) Log(ctx context.Context, req *auditv1.LogRequest) (*auditv1.LogResponse, error) {
+	a, ok := actor.From(ctx)
+	if !ok {
+		return nil, status.Error(codes.Unauthenticated, "missing credentials")
+	}
+	// Only internal services may write audit entries; otherwise any user
+	// could forge an entry attributing an action to someone else.
+	if !a.IsService() {
+		return nil, status.Error(codes.PermissionDenied, "audit writes are an internal service operation")
+	}
 	if req.Action == "" {
 		return nil, status.Error(codes.InvalidArgument, "action is required")
 	}
@@ -101,13 +115,7 @@ func (s *server) List(ctx context.Context, req *auditv1.ListAuditRequest) (*audi
 		actorFilter = a.ID
 	}
 
-	limit := req.Limit
-	if limit <= 0 {
-		limit = 100
-	}
-	if limit > 1000 {
-		limit = 1000
-	}
+	limit := clampLimit(req.Limit)
 
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, actor_id, actor_name, action, resource_type, resource_id, detail,
@@ -133,4 +141,15 @@ func (s *server) List(ctx context.Context, req *auditv1.ListAuditRequest) (*audi
 		resp.Entries = append(resp.Entries, e)
 	}
 	return resp, rows.Err()
+}
+
+// clampLimit applies the audit listing page bounds.
+func clampLimit(n int32) int32 {
+	if n <= 0 {
+		return 100
+	}
+	if n > 1000 {
+		return 1000
+	}
+	return n
 }
