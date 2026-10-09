@@ -15,6 +15,7 @@ import (
 	"filevault/pkg/config"
 	"filevault/pkg/db"
 	"filevault/pkg/grpcutil"
+	"filevault/pkg/logging"
 	"filevault/pkg/middleware"
 
 	"google.golang.org/grpc"
@@ -25,6 +26,7 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	logging.Init("auth-service")
 
 	addr := config.Get("SERVICE_ADDR", ":50051")
 	dsn := config.Get("DATABASE_URL", "postgres://filevault:filevault@localhost:5432/filevault?sslmode=disable")
@@ -49,11 +51,14 @@ func main() {
 	defer auditClient.Close()
 
 	srv := grpc.NewServer(grpcutil.ServerOptions(
-		grpc.UnaryInterceptor(middleware.UnaryServerInterceptor(
-			"auth-service",
-			"/auth.v1.AuthService/Register",
-			"/auth.v1.AuthService/Login",
-		)),
+		grpc.ChainUnaryInterceptor(
+			middleware.UnaryServerLoggingInterceptor(),
+			middleware.UnaryServerInterceptor(
+				"auth-service",
+				"/auth.v1.AuthService/Register",
+				"/auth.v1.AuthService/Login",
+			),
+		),
 	)...)
 	authv1.RegisterAuthServiceServer(srv, newServer(pool, auditClient, config.Get("AUTH_TOKEN_TTL", "24h")))
 	healthpb.RegisterHealthServer(srv, health.NewServer())

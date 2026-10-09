@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"filevault/pkg/actor"
+	"filevault/pkg/logging"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -78,6 +79,10 @@ func UnaryClientInterceptor() grpc.UnaryClientInterceptor {
 					ctx = metadata.AppendToOutgoingContext(ctx, k, v[0])
 				}
 			}
+		}
+		// Continue the request/correlation id across service boundaries.
+		if id := logging.RequestID(ctx); id != "" {
+			ctx = metadata.AppendToOutgoingContext(ctx, mdRequestID, id)
 		}
 		return invoker(ctx, method, req, reply, cc, opts...)
 	}

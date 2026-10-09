@@ -26,6 +26,13 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
+// TokenIssuer and TokenAudience are embedded in and verified against every
+// JWT so tokens minted for another system cannot be replayed here.
+const (
+	TokenIssuer   = "filevault"
+	TokenAudience = "filevault-api"
+)
+
 var (
 	// ErrInvalidToken is returned for malformed or expired tokens.
 	ErrInvalidToken = errors.New("invalid token")
@@ -48,7 +55,8 @@ func IssueToken(secret, userID, username string, ttl time.Duration) (string, err
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
-			Issuer:    "filevault",
+			Issuer:    TokenIssuer,
+			Audience:  jwt.ClaimStrings{TokenAudience},
 		},
 	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
@@ -65,7 +73,11 @@ func ParseToken(secret, token string) (userID, username string, err error) {
 			return nil, fmt.Errorf("%w: unexpected signing method %v", ErrInvalidToken, t.Header["alg"])
 		}
 		return []byte(secret), nil
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithExpirationRequired(),
+		jwt.WithIssuer(TokenIssuer),
+		jwt.WithAudience(TokenAudience),
+	)
 	if err != nil || !parsed.Valid {
 		return "", "", ErrInvalidToken
 	}

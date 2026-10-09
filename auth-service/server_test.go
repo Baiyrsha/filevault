@@ -7,6 +7,7 @@ import (
 
 	authv1 "filevault/gen/auth/v1"
 	"filevault/pkg/auth"
+	"filevault/pkg/db"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"google.golang.org/grpc/codes"
@@ -63,10 +64,10 @@ func TestNewServerTokenTTLDefault(t *testing.T) {
 }
 
 func TestIsUniqueViolation(t *testing.T) {
-	if !isUniqueViolation(&pgconn.PgError{Code: "23505"}) {
+	if !db.IsUniqueViolation(&pgconn.PgError{Code: "23505"}) {
 		t.Fatal("23505 should be a unique violation")
 	}
-	if isUniqueViolation(&pgconn.PgError{Code: "23503"}) {
+	if db.IsUniqueViolation(&pgconn.PgError{Code: "23503"}) {
 		t.Fatal("23503 is a foreign key violation, not unique")
 	}
 }

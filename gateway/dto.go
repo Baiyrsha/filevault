@@ -107,6 +107,9 @@ type auditDTO struct {
 }
 
 func toUserDTO(u *authv1.User) userDTO {
+	if u == nil {
+		return userDTO{}
+	}
 	return userDTO{ID: u.Id, Username: u.Username, Email: u.Email, CreatedAt: u.CreatedAtUnix}
 }
 
@@ -123,6 +126,9 @@ func toFileDTO(f *filev1.FileMetadata) fileDTO {
 }
 
 func toVersionDTO(v *versionv1.FileVersion) versionDTO {
+	if v == nil {
+		return versionDTO{}
+	}
 	return versionDTO{
 		Number: v.Number, ContentHash: v.ContentHash, SizeBytes: v.SizeBytes,
 		CreatedBy: v.CreatedBy, CreatedByName: v.CreatedByName,
@@ -131,6 +137,9 @@ func toVersionDTO(v *versionv1.FileVersion) versionDTO {
 }
 
 func toTeamDTO(t *teamv1.Team) teamDTO {
+	if t == nil {
+		return teamDTO{}
+	}
 	return teamDTO{
 		ID: t.Id, Name: t.Name, Description: t.Description,
 		CreatedBy: t.CreatedBy, CreatedByName: t.CreatedByName,
@@ -139,10 +148,16 @@ func toTeamDTO(t *teamv1.Team) teamDTO {
 }
 
 func toMemberDTO(m *teamv1.TeamMember) memberDTO {
+	if m == nil {
+		return memberDTO{}
+	}
 	return memberDTO{UserID: m.UserId, Username: m.Username, Role: m.Role, JoinedAt: m.JoinedAtUnix}
 }
 
 func toPermissionDTO(p *teamv1.Permission) permissionDTO {
+	if p == nil {
+		return permissionDTO{}
+	}
 	return permissionDTO{
 		ID: p.Id, FileID: p.FileId, FileName: p.FileName,
 		UserID: p.UserId, Username: p.Username,
@@ -152,6 +167,9 @@ func toPermissionDTO(p *teamv1.Permission) permissionDTO {
 }
 
 func toConflictDTO(c *conflictv1.Conflict) conflictDTO {
+	if c == nil {
+		return conflictDTO{}
+	}
 	return conflictDTO{
 		ID: c.Id, FileID: c.FileId, FileName: c.FileName,
 		BaseVersion: c.BaseVersion, CurrentVersion: c.CurrentVersion,
@@ -162,6 +180,9 @@ func toConflictDTO(c *conflictv1.Conflict) conflictDTO {
 }
 
 func toAuditDTO(e *auditv1.AuditEntry) auditDTO {
+	if e == nil {
+		return auditDTO{}
+	}
 	return auditDTO{
 		ID: e.Id, ActorID: e.ActorId, ActorName: e.ActorName, Action: e.Action,
 		ResourceType: e.ResourceType, ResourceID: e.ResourceId,

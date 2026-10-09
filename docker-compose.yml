@@ -9,6 +9,7 @@ x-app: &app
     DATABASE_URL: postgres://filevault:filevault@db:5432/filevault?sslmode=disable
     JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-change-me}
     SERVICE_TOKEN: ${SERVICE_TOKEN:-dev-service-token-change-me}
+    STORAGE_ENCRYPTION_KEY: ${STORAGE_ENCRYPTION_KEY:-}
     AUDIT_SERVICE_ADDR: audit:50056
     FILE_SERVICE_ADDR: file:50052
     VERSION_SERVICE_ADDR: version:50053

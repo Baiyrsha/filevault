@@ -4,6 +4,7 @@ package audit
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	auditv1 "filevault/gen/audit/v1"
@@ -36,9 +37,11 @@ func (c *Client) Close() error { return c.conn.Close() }
 func (c *Client) Log(ctx context.Context, actorID, actorName, action, resourceType, resourceID string, detail any) error {
 	body := "{}"
 	if detail != nil {
-		if b, err := json.Marshal(detail); err == nil {
-			body = string(b)
+		b, err := json.Marshal(detail)
+		if err != nil {
+			return fmt.Errorf("audit: marshal detail: %w", err)
 		}
+		body = string(b)
 	}
 	ctx = middleware.WithServiceIdentity(ctx, "audit-service")
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)

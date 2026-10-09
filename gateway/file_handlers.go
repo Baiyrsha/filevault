@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"path/filepath"
@@ -56,7 +58,12 @@ func (g *gateway) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 func parseUpload(w http.ResponseWriter, r *http.Request) (multipart.File, string, string, string, string, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadSize)
 	if err := r.ParseMultipartForm(maxUploadSize); err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, "upload too large (max 64 MiB)")
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "upload too large (max 64 MiB)")
+			return nil, "", "", "", "", false
+		}
+		writeError(w, http.StatusBadRequest, "malformed multipart upload")
 		return nil, "", "", "", "", false
 	}
 	file, header, err := r.FormFile("file")
@@ -91,7 +98,15 @@ func (g *gateway) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *gateway) handleDownloadFile(w http.ResponseWriter, r *http.Request) {
-	version, _ := strconv.Atoi(r.URL.Query().Get("version"))
+	version := 0
+	if v := r.URL.Query().Get("version"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > math.MaxInt32 {
+			writeError(w, http.StatusBadRequest, "invalid version")
+			return
+		}
+		version = n
+	}
 	resp, err := g.files.DownloadFile(svcCtx(r), &filev1.DownloadFileRequest{
 		FileId:  r.PathValue("id"),
 		Version: int32(version),
@@ -105,7 +120,7 @@ func (g *gateway) handleDownloadFile(w http.ResponseWriter, r *http.Request) {
 
 func (g *gateway) handleDownloadVersion(w http.ResponseWriter, r *http.Request) {
 	n, err := strconv.Atoi(r.PathValue("n"))
-	if err != nil || n < 1 {
+	if err != nil || n < 1 || n > math.MaxInt32 {
 		writeError(w, http.StatusBadRequest, "invalid version number")
 		return
 	}
@@ -141,7 +156,7 @@ func (g *gateway) handleEditFile(w http.ResponseWriter, r *http.Request) {
 	defer file.Close()
 
 	baseVersion, err := strconv.Atoi(r.FormValue("base_version"))
-	if err != nil || baseVersion < 0 {
+	if err != nil || baseVersion < 0 || baseVersion > math.MaxInt32 {
 		writeError(w, http.StatusBadRequest, "base_version must be a non-negative integer")
 		return
 	}
@@ -189,7 +204,7 @@ func (g *gateway) handleHistory(w http.ResponseWriter, r *http.Request) {
 func (g *gateway) handleDiff(w http.ResponseWriter, r *http.Request) {
 	from, err1 := strconv.Atoi(r.URL.Query().Get("from"))
 	to, err2 := strconv.Atoi(r.URL.Query().Get("to"))
-	if err1 != nil || err2 != nil || from < 1 || to < 1 {
+	if err1 != nil || err2 != nil || from < 1 || to < 1 || from > math.MaxInt32 || to > math.MaxInt32 {
 		writeError(w, http.StatusBadRequest, "from and to version numbers are required")
 		return
 	}

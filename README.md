@@ -20,6 +20,10 @@ HTML/CSS/JS frontend.
 - **REST gateway** — HTTP/JSON for the frontend, JWT termination, static files
 - **Frontend** — file browser, uploads, conflict resolution modal, version
   timeline with diffs, teams and audit views (no build step)
+- **Security** — secrets isolated from the database, optional AES-256-GCM
+  encryption at rest for stored blobs, JWT issuer/audience validation
+- **Observability** — structured JSON logs with an `X-Request-ID` correlation
+  id propagated across the gateway and every service
 
 ## Quick start (Docker)
 
@@ -38,6 +42,14 @@ Secrets default to development values; override them for anything real:
 
 ```bash
 JWT_SECRET=... SERVICE_TOKEN=... docker compose up -d
+```
+
+To encrypt stored blobs at rest, also set a base64-encoded 32-byte key
+(same value for every service):
+
+```bash
+# openssl rand -base64 32
+STORAGE_ENCRYPTION_KEY=... docker compose up -d
 ```
 
 Stop and delete data: `docker compose down -v`.

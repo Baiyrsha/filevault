@@ -8,9 +8,9 @@ import (
 	teamv1 "filevault/gen/team/v1"
 	"filevault/pkg/actor"
 	"filevault/pkg/audit"
+	"filevault/pkg/db"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -176,8 +176,14 @@ func (s *server) AddMember(ctx context.Context, req *teamv1.AddMemberRequest) (*
 		return nil, status.Error(codes.PermissionDenied, "only owners can add owners")
 	}
 
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "begin: %v", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
 	var userID string
-	err = s.pool.QueryRow(ctx, `SELECT id FROM users WHERE username = $1`, strings.TrimSpace(req.Username)).
+	err = tx.QueryRow(ctx, `SELECT id FROM users WHERE username = $1`, strings.TrimSpace(req.Username)).
 		Scan(&userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, status.Error(codes.NotFound, "user not found")
@@ -187,20 +193,23 @@ func (s *server) AddMember(ctx context.Context, req *teamv1.AddMemberRequest) (*
 	}
 
 	m := &teamv1.TeamMember{UserId: userID, Role: role}
-	err = s.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, $3)
 		RETURNING EXTRACT(EPOCH FROM joined_at)::bigint`,
 		req.TeamId, userID, role,
 	).Scan(&m.JoinedAtUnix)
 	if err != nil {
-		if isUniqueViolation(err) {
+		if db.IsUniqueViolation(err) {
 			return nil, status.Error(codes.AlreadyExists, "user is already a member")
 		}
 		return nil, status.Errorf(codes.Internal, "insert member: %v", err)
 	}
-	if err := s.pool.QueryRow(ctx, `SELECT username FROM users WHERE id = $1`, userID).
+	if err := tx.QueryRow(ctx, `SELECT username FROM users WHERE id = $1`, userID).
 		Scan(&m.Username); err != nil {
 		return nil, status.Errorf(codes.Internal, "lookup username: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, status.Errorf(codes.Internal, "commit: %v", err)
 	}
 
 	s.audit.MustLog(ctx, a.ID, a.Username, "team.member_add", "team", req.TeamId,
@@ -227,10 +236,21 @@ func (s *server) RemoveMember(ctx context.Context, req *teamv1.RemoveMemberReque
 	if targetRole == teamRoleOwner && actorRole != teamRoleOwner {
 		return nil, status.Error(codes.PermissionDenied, "only owners can remove owners")
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "begin: %v", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
 	if targetRole == teamRoleOwner {
 		var owners int
-		if err := s.pool.QueryRow(ctx,
-			`SELECT COUNT(*) FROM team_members WHERE team_id = $1 AND role = 'owner'`, req.TeamId,
+		// Lock the owner rows so two concurrent removals cannot each observe
+		// a count of 2 and both succeed, leaving the team ownerless.
+		if err := tx.QueryRow(ctx,
+			`SELECT COUNT(*) FROM (
+				SELECT 1 FROM team_members
+				WHERE team_id = $1 AND role = 'owner' FOR UPDATE
+			) o`, req.TeamId,
 		).Scan(&owners); err != nil {
 			return nil, status.Errorf(codes.Internal, "count owners: %v", err)
 		}
@@ -239,13 +259,16 @@ func (s *server) RemoveMember(ctx context.Context, req *teamv1.RemoveMemberReque
 		}
 	}
 
-	tag, err := s.pool.Exec(ctx,
+	tag, err := tx.Exec(ctx,
 		`DELETE FROM team_members WHERE team_id = $1 AND user_id = $2`, req.TeamId, req.UserId)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "remove member: %v", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return nil, status.Error(codes.NotFound, "member not found")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, status.Errorf(codes.Internal, "commit: %v", err)
 	}
 	s.audit.MustLog(ctx, a.ID, a.Username, "team.member_remove", "team", req.TeamId,
 		map[string]any{"user_id": req.UserId})
@@ -274,10 +297,21 @@ func (s *server) UpdateMemberRole(ctx context.Context, req *teamv1.UpdateMemberR
 	if req.Role == teamRoleOwner && actorRole != teamRoleOwner {
 		return nil, status.Error(codes.PermissionDenied, "only owners can grant ownership")
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "begin: %v", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
 	if targetRole == teamRoleOwner && req.Role != teamRoleOwner {
 		var owners int
-		if err := s.pool.QueryRow(ctx,
-			`SELECT COUNT(*) FROM team_members WHERE team_id = $1 AND role = 'owner'`, req.TeamId,
+		// Lock the owner rows so concurrent demotions cannot race past the
+		// last-owner guard.
+		if err := tx.QueryRow(ctx,
+			`SELECT COUNT(*) FROM (
+				SELECT 1 FROM team_members
+				WHERE team_id = $1 AND role = 'owner' FOR UPDATE
+			) o`, req.TeamId,
 		).Scan(&owners); err != nil {
 			return nil, status.Errorf(codes.Internal, "count owners: %v", err)
 		}
@@ -286,7 +320,7 @@ func (s *server) UpdateMemberRole(ctx context.Context, req *teamv1.UpdateMemberR
 		}
 	}
 
-	if _, err := s.pool.Exec(ctx,
+	if _, err := tx.Exec(ctx,
 		`UPDATE team_members SET role = $3 WHERE team_id = $1 AND user_id = $2`,
 		req.TeamId, req.UserId, req.Role,
 	); err != nil {
@@ -294,12 +328,15 @@ func (s *server) UpdateMemberRole(ctx context.Context, req *teamv1.UpdateMemberR
 	}
 
 	m := &teamv1.TeamMember{UserId: req.UserId, Role: req.Role}
-	if err := s.pool.QueryRow(ctx,
+	if err := tx.QueryRow(ctx,
 		`SELECT u.username, EXTRACT(EPOCH FROM tm.joined_at)::bigint
 		 FROM team_members tm JOIN users u ON u.id = tm.user_id
 		 WHERE tm.team_id = $1 AND tm.user_id = $2`, req.TeamId, req.UserId,
 	).Scan(&m.Username, &m.JoinedAtUnix); err != nil {
 		return nil, status.Errorf(codes.Internal, "read member: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, status.Errorf(codes.Internal, "commit: %v", err)
 	}
 
 	s.audit.MustLog(ctx, a.ID, a.Username, "team.member_role_change", "team", req.TeamId,
@@ -348,9 +385,4 @@ func (s *server) memberRole(ctx context.Context, teamID, userID string) (string,
 		return "", status.Errorf(codes.Internal, "read membership: %v", err)
 	}
 	return role, nil
-}
-
-func isUniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
