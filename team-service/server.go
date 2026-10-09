@@ -135,7 +135,9 @@ func (s *server) ListTeams(ctx context.Context, _ *teamv1.ListTeamsRequest) (*te
 
 func (s *server) loadTeamForMember(ctx context.Context, teamID, userID string) (*teamv1.Team, error) {
 	t := &teamv1.Team{}
-	err := s.pool.QueryRow(ctx, teamRow+`
+	err := s.pool.QueryRow(ctx, `SELECT t.id, t.name, t.description, t.created_by, u.username,
+		EXTRACT(EPOCH FROM t.created_at)::bigint, tm.role
+		FROM teams t JOIN users u ON u.id = t.created_by
 		JOIN team_members tm ON tm.team_id = t.id AND tm.user_id = $2
 		WHERE t.id = $1`, teamID, userID,
 	).Scan(&t.Id, &t.Name, &t.Description, &t.CreatedBy, &t.CreatedByName, &t.CreatedAtUnix, &t.Role)

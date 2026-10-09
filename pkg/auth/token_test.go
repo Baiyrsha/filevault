@@ -48,6 +48,15 @@ func TestParseTokenGarbage(t *testing.T) {
 	}
 }
 
+func TestEmptySecretRejected(t *testing.T) {
+	if _, err := IssueToken("", "user-1", "alice", time.Hour); !errors.Is(err, ErrEmptySecret) {
+		t.Fatalf("IssueToken empty secret: err = %v, want ErrEmptySecret", err)
+	}
+	if _, _, err := ParseToken("", "whatever"); !errors.Is(err, ErrEmptySecret) {
+		t.Fatalf("ParseToken empty secret: err = %v, want ErrEmptySecret", err)
+	}
+}
+
 func TestPasswordHash(t *testing.T) {
 	hash, err := HashPassword("s3cret-pass")
 	if err != nil {
