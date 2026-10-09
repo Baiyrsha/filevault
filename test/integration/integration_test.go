@@ -548,6 +548,12 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("expected 2 members, got %v", body["members"])
 	}
 
+	status, body = doJSON(t, http.MethodGet, base+"/api/teams/"+teamID, aliceTok, nil)
+	wantStatus(t, "get team detail", status, http.StatusOK, body)
+	if got := str(t, body, "team.role"); got != "owner" {
+		t.Fatalf("alice team role = %q, want owner", got)
+	}
+
 	teamContent := "shared with the whole team\n"
 	status, body = upload(t, base+"/api/files", aliceTok, "shared.txt", teamContent, "", teamID, "team file", "")
 	wantStatus(t, "upload team file", status, http.StatusCreated, body)
@@ -570,6 +576,12 @@ func TestEndToEnd(t *testing.T) {
 	status, _ = doJSON(t, http.MethodGet, base+"/api/files/"+fileID, bobTok, nil)
 	if status == http.StatusOK {
 		t.Fatal("bob still reads private file after revocation")
+	}
+
+	// a caller without access cannot list a file's conflicts (IDOR guard)
+	status, body = doJSON(t, http.MethodGet, base+"/api/files/"+fileID+"/conflicts", bobTok, nil)
+	if status == http.StatusOK {
+		t.Fatalf("bob listed conflicts for a file he cannot access: %v", body)
 	}
 
 	// --- audit trails are per-actor ---

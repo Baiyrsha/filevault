@@ -47,7 +47,7 @@ async function api(path, { method = "GET", body, form } = {}) {
     showAuthError(msg);
     throw new Error(msg);
   }
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(data.error || data.message || `Request failed (${res.status})`);
   return data;
 }
 
@@ -206,7 +206,8 @@ async function renderFiles() {
       </table></div>` : `<div class="empty">No files yet — upload your first one.</div>`}
   `;
 
-  $("#upload-btn").addEventListener("click", openUploadModal);
+  $("#upload-btn").addEventListener("click", () =>
+    openUploadModal().catch((err) => toast(err.message, true)));
   $$("[data-file]").forEach((el) =>
     el.addEventListener("click", () => navigate("file", el.dataset.file))
   );
@@ -221,15 +222,22 @@ function downloadFile(fileId, version = null) {
     : `/api/files/${fileId}/download`;
   fetch(url, { headers: { Authorization: `Bearer ${state.token}` } })
     .then(async (res) => {
+      if (res.status === 401) {
+        logout();
+        return;
+      }
       if (!res.ok) throw new Error((await res.json()).error || "download failed");
       const blob = await res.blob();
       const cd = res.headers.get("Content-Disposition") || "";
       const match = cd.match(/filename="?([^";]+)"?/);
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
+      const href = URL.createObjectURL(blob);
+      a.href = href;
       a.download = match ? match[1] : "download";
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(a.href);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
     })
     .catch((err) => toast(err.message, true));
 }
@@ -392,7 +400,7 @@ async function renderFileDetail(fileId) {
           method: "POST", body: { version: +b.dataset.revert },
         });
         toast(`Reverted — now v${res.version.number}`);
-        renderFileDetail(fileId);
+        renderFileDetail(fileId).catch((err) => toast(err.message, true));
       } catch (err) { toast(err.message, true); }
     }));
   $$("[data-resolve]").forEach((b) =>
@@ -402,11 +410,11 @@ async function renderFileDetail(fileId) {
       try {
         await api(`/api/permissions/${b.dataset.revoke}`, { method: "DELETE" });
         toast("Permission revoked");
-        renderFileDetail(fileId);
+        renderFileDetail(fileId).catch((err) => toast(err.message, true));
       } catch (err) { toast(err.message, true); }
     }));
 
-  $("#diff-btn").addEventListener("click", async () => {
+  $("#diff-btn")?.addEventListener("click", async () => {
     const from = $("#diff-from").value, to = $("#diff-to").value;
     try {
       const d = await api(`/api/files/${fileId}/diff?from=${from}&to=${to}`);
@@ -430,7 +438,7 @@ async function renderFileDetail(fileId) {
         body: { username: f2.get("target"), role: f2.get("role") },
       });
       toast("Permission granted");
-      renderFileDetail(fileId);
+      renderFileDetail(fileId).catch((err) => toast(err.message, true));
     } catch (err) { toast(err.message, true); }
   });
 }
@@ -502,8 +510,7 @@ async function openConflictModal(fileId, conflictId) {
     <div class="actions">
       <button class="btn ghost" id="cf-keep">Keep server version</button>
       <button class="btn danger" id="cf-overwrite">Overwrite with mine</button>
-      <button class="btn" id="cf-save" ${preview.autoMerged ? "" : "disabled"}
-        title="${preview.autoMerged ? "" : "merge has conflicts — fix them first"}">
+      <button class="btn primary" id="cf-save">
         ${preview.autoMerged ? "Accept merged result" : "Save edited merge"}
       </button>
     </div>
@@ -516,7 +523,7 @@ async function openConflictModal(fileId, conflictId) {
       toast(res.newVersion
         ? `Resolved (${body.strategy}) — now v${res.newVersion}`
         : "Conflict dismissed");
-      renderFileDetail(fileId);
+      renderFileDetail(fileId).catch((err) => toast(err.message, true));
     } catch (err) { toast(err.message, true); }
   };
 

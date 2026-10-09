@@ -112,7 +112,13 @@ func (s *server) ListConflicts(ctx context.Context, req *conflictv1.ListConflict
 	if _, err := requireActor(ctx); err != nil {
 		return nil, err
 	}
-	query := conflictRow + ` WHERE ($1 = '' OR c.file_id::text = $1)`
+	if req.FileId == "" {
+		return nil, status.Error(codes.InvalidArgument, "file_id is required")
+	}
+	if err := s.perm.Require(ctx, req.FileId, "read"); err != nil {
+		return nil, err
+	}
+	query := conflictRow + ` WHERE c.file_id::text = $1`
 	args := []any{req.FileId}
 	if req.OnlyOpen {
 		query += ` AND c.status = 'open'`
