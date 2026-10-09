@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -71,13 +72,23 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		sum := sha256.Sum256(body)
 		checksum := hex.EncodeToString(sum[:])
 
-		var stored string
+		var stored pgtype.Text
 		err = conn.QueryRow(ctx,
 			"SELECT checksum FROM schema_migrations WHERE version=$1", version,
 		).Scan(&stored)
 		switch {
 		case err == nil:
-			if stored != "" && stored != checksum {
+			// A legacy row (applied before the checksum column existed) has a
+			// NULL checksum; backfill it so future tampering is still caught.
+			if !stored.Valid || stored.String == "" {
+				if _, err := conn.Exec(ctx,
+					"UPDATE schema_migrations SET checksum=$1 WHERE version=$2", checksum, version,
+				); err != nil {
+					return fmt.Errorf("backfill checksum for migration %d: %w", version, err)
+				}
+				continue
+			}
+			if stored.String != checksum {
 				return fmt.Errorf("migration %d already applied but its contents changed", version)
 			}
 			continue

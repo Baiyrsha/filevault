@@ -9,6 +9,7 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,6 +24,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"filevault/pkg/db"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -625,5 +630,57 @@ func TestEndToEnd(t *testing.T) {
 	wantStatus(t, "delete", status, http.StatusOK, body)
 	if body["deleted"] != true {
 		t.Fatalf("deleted flag = %v", body["deleted"])
+	}
+}
+
+// TestLegacyMigrationUpgrade simulates a database that was migrated by an older
+// build (schema_migrations without a checksum column), then ensures Migrate
+// recovers instead of crashing on the NULL checksum and backfills it.
+func TestLegacyMigrationUpgrade(t *testing.T) {
+	port := startPostgres(t)
+	dsn := fmt.Sprintf("postgres://filevault:filevault@127.0.0.1:%d/filevault?sslmode=disable", port)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer pool.Close()
+
+	// The official image briefly restarts after initdb; wait for a stable ping.
+	pingDeadline := time.Now().Add(60 * time.Second)
+	for {
+		if err := pool.Ping(ctx); err == nil {
+			break
+		}
+		if time.Now().After(pingDeadline) {
+			t.Fatalf("database never became reachable")
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+
+	if _, err := pool.Exec(ctx, `CREATE TABLE schema_migrations (
+		version INT PRIMARY KEY,
+		applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+	)`); err != nil {
+		t.Fatalf("create legacy table: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO schema_migrations (version) VALUES (1)"); err != nil {
+		t.Fatalf("seed legacy row: %v", err)
+	}
+
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatalf("Migrate on legacy database: %v", err)
+	}
+
+	var checksum string
+	if err := pool.QueryRow(ctx,
+		"SELECT checksum FROM schema_migrations WHERE version=1").Scan(&checksum); err != nil {
+		t.Fatalf("read backfilled checksum: %v", err)
+	}
+	if checksum == "" {
+		t.Fatal("legacy migration checksum was not backfilled")
 	}
 }
